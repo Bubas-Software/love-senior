@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import nextConfig from "../next.config";
 
 const projectRoot = process.cwd();
+const PATCHED_NEXT_VERSION = "16.4.6";
 
 function readProjectFile(relativePath: string): string {
   return readFileSync(join(projectRoot, relativePath), "utf8");
@@ -20,13 +21,13 @@ describe("configuração do ticket SEC-DEPEND-HEADERS-CI", () => {
     };
 
     expect(packageJson.dependencies).toMatchObject({
-      next: "16.4.4",
+      next: PATCHED_NEXT_VERSION,
       sharp: "0.35.5",
     });
-    expect(packageJson.devDependencies?.["eslint-config-next"]).toBe("16.4.4");
-    expect(packageLock.packages?.["node_modules/next"]?.version).toBe("16.4.4");
+    expect(packageJson.devDependencies?.["eslint-config-next"]).toBe(PATCHED_NEXT_VERSION);
+    expect(packageLock.packages?.["node_modules/next"]?.version).toBe(PATCHED_NEXT_VERSION);
     expect(packageLock.packages?.["node_modules/sharp"]?.version).toBe("0.35.5");
-    expect(packageLock.packages?.["node_modules/eslint-config-next"]?.version).toBe("16.4.4");
+    expect(packageLock.packages?.["node_modules/eslint-config-next"]?.version).toBe(PATCHED_NEXT_VERSION);
   });
 
   it("publica os headers defensivos e uma CSP compatível com os serviços usados", async () => {

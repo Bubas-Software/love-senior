@@ -62,7 +62,9 @@ describe("upload direto de contratos", () => {
     const signed = await createContractUploadTicket(ticket);
     await expect(verifyContractUploadTicket(signed)).resolves.toEqual(ticket);
 
-    const tampered = `${signed.slice(0, -1)}${signed.endsWith("a") ? "b" : "a"}`;
+    const [header, payload, signature] = signed.split(".");
+    const tamperedSignature = `${signature[0] === "a" ? "b" : "a"}${signature.slice(1)}`;
+    const tampered = `${header}.${payload}.${tamperedSignature}`;
     await expect(verifyContractUploadTicket(tampered)).resolves.toBeNull();
   });
 });
