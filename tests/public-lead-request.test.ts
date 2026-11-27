@@ -149,15 +149,13 @@ describe("W8-LEAD-01 canal oficial de leads", () => {
 });
 
 describe("W8-LEAD-01 contratos de escopo", () => {
-  it("bloqueia o formulário quando a proteção obrigatória não está configurada", () => {
-    const form = readProjectFile("src/components/ContactForm.tsx");
-    const widget = readProjectFile("src/components/TurnstileWidget.tsx");
+  it("direciona solicitações de cuidado para o WhatsApp oficial", () => {
     const page = readProjectFile("src/app/solicitar-cuidado/page.tsx");
 
-    expect(page).toContain("turnstileRequired={isTurnstileRequired()}");
-    expect(form).toContain("turnstileUnavailable");
-    expect(form).toContain("disabled={status === \"sending\" || turnstileUnavailable || turnstilePending}");
-    expect(widget).toContain("Proteção de segurança indisponível");
+    expect(page).toContain('getWhatsappHref("Olá, gostaria de conversar sobre os serviços da Love Sênior.")');
+    expect(page).toContain('href={whatsappHref}');
+    expect(page).toContain("Abrir conversa no WhatsApp");
+    expect(page).not.toContain("<ContactForm");
   });
 
   it("só permite envio com token quando o widget está configurado", () => {

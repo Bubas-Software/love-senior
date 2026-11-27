@@ -40,6 +40,8 @@ yarn-error.log*
 
 # local Cloudflare state
 .wrangler/
+.codex-vite-cache-*/
+.next-love-senior-dev-*/
 
 # typescript
 *.tsbuildinfo

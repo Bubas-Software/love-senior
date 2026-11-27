@@ -10,6 +10,8 @@ const eslintConfig = defineConfig([
     // Default ignores of eslint-config-next:
     ".next/**",
     ".wrangler/**",
+    ".codex-vite-cache-*/**",
+    ".next-love-senior-dev-*/**",
     "dist/**",
     "out/**",
     "build/**",
