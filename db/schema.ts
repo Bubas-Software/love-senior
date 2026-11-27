@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   real,
   sqliteTable,
   text,
@@ -16,7 +17,7 @@ export const users = sqliteTable(
     name: text("name").notNull(),
     email: text("email").notNull(),
     password_hash: text("password_hash").notNull(),
-    role: text("role", { enum: ["admin", "familia", "cuidador"] }).notNull(),
+    role: text("role", { enum: ["admin", "coordenador_operacional", "familia", "cuidador"] }).notNull(),
     phone: text("phone"),
     session_version: integer("session_version").notNull().default(1),
     deleted_at: text("deleted_at"),
@@ -24,8 +25,31 @@ export const users = sqliteTable(
   },
   (table) => [
     uniqueIndex("users_email_unique").on(table.email),
-    check("users_role_check", sql`${table.role} IN ('admin','familia','cuidador')`),
+    check("users_role_check", sql`${table.role} IN ('admin','coordenador_operacional','familia','cuidador')`),
   ]
+);
+
+export const userAccessRoles = sqliteTable(
+  "user_access_roles",
+  {
+    user_id: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["admin", "coordenador_operacional", "familia", "cuidador"] }).notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    is_default: integer("is_default", { mode: "boolean" }).notNull().default(false),
+    granted_by: text("granted_by").references(() => users.id, { onDelete: "set null" }),
+    created_at: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    updated_at: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.user_id, table.role] }),
+    index("user_access_roles_active_idx").on(table.user_id, table.active),
+    check(
+      "user_access_roles_role_check",
+      sql`${table.role} IN ('admin','coordenador_operacional','familia','cuidador')`,
+    ),
+  ],
 );
 
 export const passwordResetTokens = sqliteTable(

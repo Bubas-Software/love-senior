@@ -23,6 +23,13 @@ export async function proxySupabaseAuth(
     const client = createSupabaseRequestClient(request, state);
     const session = await getSupabaseProxySession(client);
     if (!session) return redirectToLogin(request, state);
+    if (session.roleSelectionRequired) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/selecionar-perfil";
+      url.search = "";
+      url.searchParams.set("next", request.nextUrl.pathname);
+      return applySupabaseCookieState(NextResponse.redirect(url), state);
+    }
 
     const allowedCoordinatorRoute = requiredRole === "admin"
       && session.role === "coordenador_operacional"

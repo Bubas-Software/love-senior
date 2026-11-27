@@ -58,6 +58,7 @@ import {
 import { DUPLICATE_ACCOUNT_EMAIL_MESSAGE, isDuplicateAccountEmailError } from "../user-errors";
 import { ScheduleHistoryConflictError } from "../schedule-errors";
 import { FinanceConflictError, FinanceNotFoundError } from "../finance-errors";
+import { CoordinatorAccessConflictError } from "../coordinator-access-errors";
 import { buildFinanceCashFlow, financeChartRange, shiftFinanceMonth } from "../finance-utils";
 
 export type DataProvider = "legacy" | "supabase";
@@ -240,6 +241,17 @@ function asNumber(value: unknown): number | null {
 
 function asBoolean(value: unknown): boolean {
   return value === true || value === 1 || value === "1" || value === "true";
+}
+
+function brazilToday(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
 function asStringArray(value: unknown): string[] {
@@ -628,6 +640,8 @@ async function listAuthUsers(client: SupabaseClient): Promise<SupabaseAuthUser[]
 }
 
 async function profilesWithAuth(ids?: string[]): Promise<ProfileWithAuth[]> {
+  if (ids && ids.length === 0) return [];
+
   const client = serviceClient();
   let query = client.from("profiles").select("*");
   if (ids && ids.length > 0) query = query.in("id", ids.map((id) => assertUuid(id, "Perfil")));
@@ -746,6 +760,13 @@ export async function getUserByEmail(email: string): Promise<User | undefined> {
   return match ? mapProfile(match.profile, match.authUser) : undefined;
 }
 
+export async function findUserByEmailIncludingInactive(email: string): Promise<User | undefined> {
+  const normalized = email.trim().toLowerCase();
+  const rows = await profilesWithAuth();
+  const match = rows.find(({ authUser }) => authUser?.email?.trim().toLowerCase() === normalized);
+  return match ? mapProfile(match.profile, match.authUser) : undefined;
+}
+
 export async function getUserById(id: string): Promise<User | undefined> {
   const match = await profileWithAuth(assertUuid(id, "Usuário"));
   return match ? mapProfile(match.profile, match.authUser) : undefined;
@@ -762,13 +783,60 @@ export async function getUsersByIds(ids: string[]): Promise<User[]> {
     .map((row) => mapProfile(row.profile, row.authUser));
 }
 
-export async function listUsersByRole(role: string): Promise<User[]> {
+export async function listUsersByRole(role: string, includeInactive = false): Promise<User[]> {
   const normalizedRole = asRole(role.trim().toLowerCase());
-  const rows = (await profilesWithAuth()).filter(
-    ({ profile }) => asBoolean(profile.active) && profile.role === normalizedRole,
-  );
-  return rows.sort((a, b) => asString(a.profile.name).localeCompare(asString(b.profile.name)))
-    .map((row) => mapProfile(row.profile, row.authUser));
+  const { data: memberships, error } = await serviceClient()
+    .from("profile_access_roles")
+    .select("profile_id,active")
+    .eq("role", normalizedRole);
+  requireNoError("Não foi possível consultar os perfis de acesso Supabase", error);
+  const selected = ((memberships || []) as SupabaseRow[])
+    .filter((row) => includeInactive || asBoolean(row.active));
+  const rows = await profilesWithAuth(selected.map((row) => asString(row.profile_id)));
+  const membershipById = new Map(selected.map((row) => [asString(row.profile_id), asBoolean(row.active)]));
+  return rows
+    .filter(({ profile }) => includeInactive || asBoolean(profile.active))
+    .sort((a, b) => asString(a.profile.name).localeCompare(asString(b.profile.name)))
+    .map(({ profile, authUser }) => ({
+      ...mapProfile(profile, authUser),
+      membership_active: membershipById.get(asString(profile.id)) === true,
+    }));
+}
+
+export async function listUserRoles(userId: string): Promise<User["role"][]> {
+  const { data, error } = await serviceClient()
+    .from("profile_access_roles")
+    .select("role")
+    .eq("profile_id", assertUuid(userId, "Perfil"))
+    .eq("active", true)
+    .order("is_default", { ascending: false })
+    .order("role");
+  requireNoError("Não foi possível consultar os perfis vinculados à conta", error);
+  return ((data || []) as SupabaseRow[])
+    .map((row) => asRole(row.role));
+}
+
+export async function grantCoordinatorRole(id: string, grantedBy: string): Promise<void> {
+  const client = serviceClient();
+  const userId = assertUuid(id, "Perfil");
+  const target = await profileWithAuth(userId);
+  if (!target) throw new CoordinatorAccessConflictError("Conta não encontrada.");
+  if (!asBoolean(target.profile.active)) {
+    throw new CoordinatorAccessConflictError("A conta está inativa. Reative a conta antes de adicionar outro acesso.");
+  }
+  const roles = await listUserRoles(userId);
+  if (roles.includes("admin") || target.profile.role === "admin") {
+    throw new CoordinatorAccessConflictError("O acesso de administrador não pode ser combinado com outros perfis.");
+  }
+  const { error } = await client.from("profile_access_roles").upsert({
+    profile_id: userId,
+    role: "coordenador_operacional",
+    active: true,
+    is_default: false,
+    granted_by: assertUuid(grantedBy, "Administrador"),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "profile_id,role" });
+  requireNoError("Não foi possível adicionar o perfil de coordenação", error);
 }
 
 export async function createUser(input: {
@@ -791,27 +859,65 @@ export async function createCoordinatorAccount(input: {
     ...input,
     role: "coordenador_operacional",
   });
+  if (!input.active) {
+    const { error } = await serviceClient()
+      .from("profile_access_roles")
+      .update({ active: false, updated_at: new Date().toISOString() })
+      .eq("profile_id", user.id)
+      .eq("role", "coordenador_operacional");
+    requireNoError("Não foi possível registrar o acesso de coordenação inativo", error);
+  }
   return {
     id: user.id,
     name: user.name,
     email: user.email,
     active: input.active,
+    profileActive: input.active,
     created_at: user.created_at,
   };
 }
 
 export async function listCoordinatorAccounts(): Promise<CoordinatorAccount[]> {
-  const rows = await profilesWithAuth();
+  const { data: memberships, error } = await serviceClient()
+    .from("profile_access_roles")
+    .select("profile_id,active")
+    .eq("role", "coordenador_operacional");
+  requireNoError("Não foi possível listar acessos de coordenação Supabase", error);
+  const membershipRows = (memberships || []) as SupabaseRow[];
+  const rows = await profilesWithAuth(membershipRows.map((row) => asString(row.profile_id)));
+  const membershipById = new Map(membershipRows.map((row) => [asString(row.profile_id), asBoolean(row.active)]));
   return rows
-    .filter(({ profile }) => profile.role === "coordenador_operacional")
     .map(({ profile, authUser }) => ({
       id: assertUuid(asString(profile.id), "Coordenador"),
       name: asString(profile.name, authUser?.email || "Coordenador operacional"),
       email: asString(authUser?.email),
-      active: asBoolean(profile.active),
+      active: asBoolean(profile.active) && membershipById.get(asString(profile.id)) === true,
+      profileActive: asBoolean(profile.active),
       created_at: asString(profile.created_at),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function revokeCoordinatorRole(id: string): Promise<void> {
+  const client = serviceClient();
+  const userId = assertUuid(id, "Coordenador");
+  const { data: membership, error: membershipError } = await client
+    .from("profile_access_roles")
+    .select("profile_id")
+    .eq("profile_id", userId)
+    .eq("role", "coordenador_operacional")
+    .maybeSingle();
+  requireNoError("Não foi possível validar o acesso de coordenação", membershipError);
+  if (!membership) {
+    throw new SupabaseDataError("Acesso de Coordenador operacional não encontrado.");
+  }
+
+  const { error } = await client
+    .from("profile_access_roles")
+    .delete()
+    .eq("profile_id", userId)
+    .eq("role", "coordenador_operacional");
+  requireNoError("Não foi possível remover o acesso de coordenação", error);
 }
 
 export async function updateCoordinatorAccount(
@@ -821,7 +927,14 @@ export async function updateCoordinatorAccount(
   const client = serviceClient();
   const userId = assertUuid(id, "Coordenador");
   const target = await profileWithAuth(userId);
-  if (!target || target.profile.role !== "coordenador_operacional") {
+  const { data: membership, error: membershipError } = await client
+    .from("profile_access_roles")
+    .select("profile_id")
+    .eq("profile_id", userId)
+    .eq("role", "coordenador_operacional")
+    .maybeSingle();
+  requireNoError("Não foi possível validar o acesso de coordenação", membershipError);
+  if (!target || !membership) {
     throw new SupabaseDataError("Conta de Coordenador operacional não encontrada.");
   }
 
@@ -841,9 +954,21 @@ export async function updateCoordinatorAccount(
 
   const profilePatch: SupabaseRow = { updated_at: new Date().toISOString() };
   if (patch.name !== undefined) profilePatch.name = patch.name;
-  if (patch.active !== undefined) profilePatch.active = patch.active;
-  const { error } = await client.from("profiles").update(profilePatch).eq("id", userId);
-  requireNoError("Não foi possível atualizar o perfil do Coordenador", error);
+  if (patch.name !== undefined) {
+    const { error } = await client.from("profiles").update(profilePatch).eq("id", userId);
+    requireNoError("Não foi possível atualizar o perfil do Coordenador", error);
+  }
+  if (patch.active !== undefined) {
+    if (!asBoolean(target.profile.active)) {
+      throw new SupabaseDataError("A conta está inativa globalmente. Reative a conta antes de alterar o acesso de coordenação.");
+    }
+    const { error } = await client
+      .from("profile_access_roles")
+      .update({ active: patch.active, updated_at: new Date().toISOString() })
+      .eq("profile_id", userId)
+      .eq("role", "coordenador_operacional");
+    requireNoError("Não foi possível atualizar o acesso do Coordenador", error);
+  }
 }
 
 export async function createManualCaregiver(input: {
@@ -1230,6 +1355,15 @@ async function scheduleRowsForAssignments(
   if (!assignments.length) return [];
   const client = await requestClient();
   const assignmentById = new Map(assignments.map((assignment) => [assignment.id, assignment]));
+  const patientIds = [...new Set(assignments.map((assignment) => assignment.patient_id))];
+  const { data: patientRows, error: patientError } = await client
+    .from("patients")
+    .select("id,status")
+    .in("id", patientIds);
+  requireNoError("Não foi possível consultar a situação dos pacientes das escalas Supabase", patientError);
+  const patientStatusById = new Map(
+    ((patientRows || []) as SupabaseRow[]).map((patient) => [asString(patient.id), asString(patient.status)]),
+  );
   const { data, error } = await client
     .from("caregiver_schedule_entries")
     .select("id,caregiver_assignment_id,scheduled_date,start_time,end_time,ends_next_day,profession,created_by,updated_by,created_at,updated_at")
@@ -1239,10 +1373,17 @@ async function scheduleRowsForAssignments(
     .order("scheduled_date")
     .order("start_time");
   requireNoError("Não foi possível consultar escalas Supabase", error);
+  const today = brazilToday();
   return ((data || []) as SupabaseRow[]).flatMap((row) => {
     const assignmentId = asString(row.caregiver_assignment_id);
     const assignment = assignmentById.get(assignmentId);
-    return assignment ? [mapCaregiverScheduleEntry(row, assignment)] : [];
+    if (!assignment) return [];
+    const scheduledDate = asString(row.scheduled_date);
+    const assignmentDateAllowed = scheduledDate <= today
+      || (assignment.active === 1 && (!assignment.end_date || scheduledDate <= assignment.end_date));
+    if (!assignmentDateAllowed) return [];
+    if (scheduledDate > today && patientStatusById.get(assignment.patient_id) !== "ativo") return [];
+    return [mapCaregiverScheduleEntry(row, assignment)];
   });
 }
 
@@ -1265,8 +1406,7 @@ export async function listCaregiverScheduleEntriesForCaregiver(
   const { data, error } = await client
     .from("caregiver_assignments")
     .select("*")
-    .eq("caregiver_user_id", userId)
-    .eq("active", true);
+    .eq("caregiver_user_id", userId);
   requireNoError("Não foi possível consultar vínculos do profissional Supabase", error);
   return scheduleRowsForAssignments(((data || []) as SupabaseRow[]).map(mapAssignment), startDate, endDateExclusive);
 }
@@ -1304,9 +1444,22 @@ export async function getCaregiverScheduleEntry(id: string): Promise<CaregiverSc
     .eq("id", assignmentId)
     .maybeSingle();
   requireNoError("Não foi possível consultar vínculo da escala Supabase", assignmentError);
-  return assignmentData
-    ? mapCaregiverScheduleEntry(row, mapAssignment(assignmentData as SupabaseRow))
-    : undefined;
+  if (!assignmentData) return undefined;
+  const assignment = mapAssignment(assignmentData as SupabaseRow);
+  if (asString(row.scheduled_date) > brazilToday()) {
+    const { data: patient, error: patientError } = await client
+      .from("patients")
+      .select("status")
+      .eq("id", assignment.patient_id)
+      .maybeSingle();
+    requireNoError("Não foi possível validar o status do paciente da escala", patientError);
+    if (
+      assignment.active !== 1
+      || (assignment.end_date !== null && asString(row.scheduled_date) > assignment.end_date)
+      || asString((patient as SupabaseRow | null)?.status) !== "ativo"
+    ) return undefined;
+  }
+  return mapCaregiverScheduleEntry(row, assignment);
 }
 
 export async function createCaregiverScheduleEntry(
@@ -2441,10 +2594,17 @@ export async function getFinanceDashboardSnapshot(month: string): Promise<Financ
       .filter((id): id is string => Boolean(id)),
   )];
   const patientNameByScheduleEntryId = new Map<string, string>();
+  const scheduleDetailsById = new Map<string, {
+    patientName: string | null;
+    patientStatus: string | null;
+    scheduledDate: string;
+    assignmentActive: boolean;
+    assignmentEndDate: string | null;
+  }>();
   if (scheduleEntryIds.length > 0) {
     const { data: scheduleRows, error: scheduleError } = await client
       .from("caregiver_schedule_entries")
-      .select("id,assignment:caregiver_assignments!caregiver_schedule_entries_caregiver_assignment_id_fkey(patient:patients!caregiver_assignments_patient_id_fkey(name))")
+      .select("id,scheduled_date,assignment:caregiver_assignments!caregiver_schedule_entries_caregiver_assignment_id_fkey(active,end_date,patient:patients!caregiver_assignments_patient_id_fkey(name,status))")
       .in("id", scheduleEntryIds);
     requireNoError("Não foi possível consultar os pacientes dos plantões Supabase", scheduleError);
     for (const scheduleRow of (scheduleRows || []) as SupabaseRow[]) {
@@ -2452,8 +2612,30 @@ export async function getFinanceDashboardSnapshot(month: string): Promise<Financ
       const patient = assignment?.patient as SupabaseRow | null;
       const patientName = asNullableString(patient?.name);
       if (patientName) patientNameByScheduleEntryId.set(asString(scheduleRow.id), patientName);
+      scheduleDetailsById.set(asString(scheduleRow.id), {
+        patientName,
+        patientStatus: asNullableString(patient?.status),
+        scheduledDate: asString(scheduleRow.scheduled_date),
+        assignmentActive: asBoolean(assignment?.active),
+        assignmentEndDate: asNullableString(assignment?.end_date),
+      });
     }
   }
+  const today = brazilToday();
+  const visibleExpenseRows = expenseRows.filter((row) => {
+    const scheduleEntryId = asNullableString(row.caregiver_schedule_entry_id);
+    if (
+      !scheduleEntryId
+      || asNullableString(row.paid_on)
+      || asBoolean(row.caregiver_payroll_amount_overridden)
+    ) return true;
+    const details = scheduleDetailsById.get(scheduleEntryId);
+    if (!details) return true;
+    const assignmentDateAllowed = details.scheduledDate <= today
+      || (details.assignmentActive && (!details.assignmentEndDate || details.scheduledDate <= details.assignmentEndDate));
+    const patientDateAllowed = details.patientStatus === "ativo" || details.scheduledDate <= today;
+    return assignmentDateAllowed && patientDateAllowed;
+  });
   const receiptTotals = new Map<string, number>();
   if (chargeRows.length > 0) {
     const chargeIds = chargeRows.map((row) => assertUuid(asString(row.id), "Cobrança"));
@@ -2489,9 +2671,11 @@ export async function getFinanceDashboardSnapshot(month: string): Promise<Financ
     charges: chargeRows.map((row) =>
       mapFinanceCharge(row, receiptTotals.get(asString(row.id)) || 0),
     ),
-    expenses: expenseRows.map((row) => {
+    expenses: visibleExpenseRows.map((row) => {
       const scheduleEntryId = asNullableString(row.caregiver_schedule_entry_id);
-      const patientName = scheduleEntryId ? patientNameByScheduleEntryId.get(scheduleEntryId) || null : null;
+      const patientName = scheduleEntryId
+        ? scheduleDetailsById.get(scheduleEntryId)?.patientName || patientNameByScheduleEntryId.get(scheduleEntryId) || null
+        : null;
       return mapFinanceExpense(row, patientName);
     }),
     cash_flow: buildFinanceCashFlow(month, receipts, payments),

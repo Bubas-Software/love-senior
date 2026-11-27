@@ -45,7 +45,7 @@ export function ProfessionalApplicationForm({
   const [profession, setProfession] = useState("cuidador");
   const requiresCoren = profession === "tecnico_enfermagem" || profession === "enfermeiro";
   const [lgpdAuthorized, setLgpdAuthorized] = useState(false);
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "sent-preview" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileUnavailable = turnstileRequired && !turnstileSiteKey;
@@ -110,25 +110,22 @@ export function ProfessionalApplicationForm({
       setProfession("cuidador");
       setLgpdAuthorized(false);
       setTurnstileToken("");
-      setStatus(result?.preview ? "sent-preview" : "sent");
+      setStatus("sent");
     } catch (submissionError) {
       setStatus("error");
       setError(submissionError instanceof Error ? submissionError.message : "Erro de conexão. Tente novamente.");
     }
   }
 
-  if (status === "sent" || status === "sent-preview") {
-    const previewOnly = status === "sent-preview";
+  if (status === "sent") {
     return (
       <div className="rounded-xl bg-[var(--brand-light)] p-8 text-center" role="status">
         <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--brand)] text-lg font-bold text-white" aria-hidden="true">✓</span>
         <p className="mt-4 text-lg font-semibold text-[var(--foreground)]">
-          {previewOnly ? "Cadastro demonstrado com segurança" : "Cadastro recebido"}
+          Cadastro recebido
         </p>
         <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-          {previewOnly
-            ? "Esta é uma prévia: os dados preenchidos não foram gravados nem enviados à equipe."
-            : "A equipe da Love Sênior analisará seus dados profissionais e entrará em contato quando houver uma oportunidade compatível."}
+          A equipe da Love Sênior analisará seus dados profissionais e entrará em contato quando houver uma oportunidade compatível.
         </p>
         <button
           type="button"

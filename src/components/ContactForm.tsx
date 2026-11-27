@@ -41,7 +41,7 @@ export function ContactForm({
   turnstileSiteKey?: string;
   turnstileRequired?: boolean;
 }) {
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "sent-preview" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileUnavailable = turnstileRequired && !turnstileSiteKey;
@@ -107,7 +107,7 @@ export function ContactForm({
         return;
       }
 
-      setStatus(result.preview ? "sent-preview" : "sent");
+      setStatus("sent");
       setTurnstileToken("");
       form.reset();
     } catch (requestError) {
@@ -117,18 +117,15 @@ export function ContactForm({
     }
   }
 
-  if (status === "sent" || status === "sent-preview") {
-    const previewOnly = status === "sent-preview";
+  if (status === "sent") {
     return (
       <div className="rounded-xl border border-[#bfe7df] bg-[var(--brand-light)] p-8 text-center" role="status">
         <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--brand)] text-lg font-bold text-white" aria-hidden="true">✓</span>
         <p className="mt-4 text-lg font-semibold text-[var(--foreground)]">
-          {previewOnly ? "Formulário demonstrado com segurança" : "Recebemos sua solicitação"}
+          Recebemos sua solicitação
         </p>
         <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-          {previewOnly
-            ? "Esta é uma prévia: os dados preenchidos não foram gravados nem enviados à equipe."
-            : "A equipe da Love Sênior vai analisar as informações e entrar em contato para entender melhor a necessidade da sua família."}
+          A equipe da Love Sênior vai analisar as informações e entrar em contato para entender melhor a necessidade da sua família.
         </p>
         <button
           type="button"

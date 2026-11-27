@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   consumeRateLimit: vi.fn(),
   createProfessionalApplication: vi.fn(),
-  isSafePreview: vi.fn(),
+  isPreviewDeployment: vi.fn(),
   isSameOriginRequest: vi.fn(),
   notifySafely: vi.fn(),
   verifyTurnstileToken: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock("@/lib/data", () => ({
   createProfessionalApplication: mocks.createProfessionalApplication,
 }));
 vi.mock("@/lib/notifications", () => ({ notifySafely: mocks.notifySafely }));
-vi.mock("@/lib/preview", () => ({ isSafePreview: mocks.isSafePreview }));
+vi.mock("@/lib/preview", () => ({ isPreviewDeployment: mocks.isPreviewDeployment }));
 vi.mock("@/lib/validation", async () => await import("../src/lib/validation"));
 
 import { POST } from "../src/app/api/professionals/route";
@@ -68,7 +68,7 @@ beforeEach(() => {
     retryAfterSeconds: 600,
   });
   mocks.createProfessionalApplication.mockResolvedValue(application);
-  mocks.isSafePreview.mockReturnValue(false);
+  mocks.isPreviewDeployment.mockReturnValue(false);
   mocks.isSameOriginRequest.mockReturnValue(true);
   mocks.notifySafely.mockResolvedValue(undefined);
   mocks.verifyTurnstileToken.mockResolvedValue({ ok: true, configured: false, required: false });
@@ -81,6 +81,18 @@ afterEach(() => {
 });
 
 describe("W9-PRO-01 canal oficial de candidaturas", () => {
+  it("bloqueia gravações em ambientes de prévia", async () => {
+    mocks.isPreviewDeployment.mockReturnValue(true);
+
+    const response = await POST(requestFor(validPayload) as never);
+
+    expect(response.status).toBe(403);
+    await expect(responseBody(response)).resolves.toEqual({
+      error: "O envio de candidaturas não está disponível neste ambiente de prévia.",
+    });
+    expect(mocks.createProfessionalApplication).not.toHaveBeenCalled();
+  });
+
   it("persiste e responde sucesso sem chamar Resend", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);

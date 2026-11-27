@@ -1,20 +1,23 @@
-# Publicação Love Sênior
+# Deploy da Love Sênior
 
-O projeto Supabase Love Sênior está ativo e com o esquema aplicado, mas o clone ainda não foi publicado. O domínio e o ambiente de hospedagem serão definidos para o teste operacional de sete dias.
+O projeto usa Next.js na Vercel e mantém o código em `Bubas-Software/love-senior`. Com a integração GitHub ativa, commits na branch de produção geram deploy de produção e branches/PRs geram deploys de prévia.
 
-## Pré-requisitos
+## Configuração de produção
 
-1. Escolher o host, o domínio temporário e a URL HTTPS do teste.
-2. Configurar no cofre do host `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`. A chave secreta fica somente no servidor.
-3. Provisionar a conta administrativa de teste em Supabase Auth e sincronizar seu perfil com `npm run supabase:provision-user`.
-4. Configurar `LOVE_SENIOR_APP_URL`, a Site URL e os redirects de `/auth/callback` no Supabase Auth.
-5. Confirmar o canal de contato, termos e política de privacidade para o período de avaliação.
-6. Configurar Turnstile antes de receber solicitações públicas.
+1. Configure as variáveis de `.env.example` no ambiente Production da Vercel.
+2. Use `LOVE_SENIOR_AUTH_PROVIDER=supabase`, `LOVE_SENIOR_DATA_PROVIDER=supabase` e `LOVE_SENIOR_STORAGE_PROVIDER=supabase`.
+3. Configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Mantenha `SUPABASE_SECRET_KEY` somente no servidor.
+4. Defina `LOVE_SENIOR_APP_URL` com a URL HTTPS de produção e adicione essa URL e `/auth/callback` às URLs permitidas do Supabase Auth.
+5. Configure os remetentes e canais oficiais de contato antes de habilitar notificações.
+6. Configure as chaves do Turnstile e `LOVE_SENIOR_TURNSTILE_REQUIRED=true` antes de receber solicitações públicas.
+7. Revise migrations pendentes, políticas RLS e políticas dos buckets antes de aplicá-las ao banco de produção.
 
-## Variáveis
+## Ambientes
 
-Use `.env.example` como inventário. Não publique `.env.local`, senhas, chaves secretas ou dados de pacientes. Os provedores de autenticação, dados e arquivos devem permanecer em `supabase`. O modo protegido deve permanecer desligado apenas no ambiente operacional escolhido; mantenha prévias não operacionais sem acesso aos portais.
+O código bloqueia autenticação, APIs e gravações em deploys Vercel de prévia (`VERCEL_ENV=preview`). Configure variáveis Preview separadas das variáveis Production e não conecte prévias a dados reais. Desenvolvimento local e deploy de produção usam os fluxos operacionais.
 
-## Critério de liberação
+Use `.env.example` como inventário. Não publique `.env.local`, senhas, chaves secretas ou dados de pacientes. Os textos legais ainda identificados como rascunho precisam ser confirmados pela Love Sênior antes da publicação institucional.
 
-O projeto não cria registros fictícios. Antes de entregar o link, valide a conta autorizada, a leitura e gravação de cada perfil, formulários, uploads privados, recuperação de senha e logs. Mantenha `noindex` durante os sete dias e desative os acessos ao encerrar a avaliação.
+## Verificação da publicação
+
+Confirme o build, o login de cada perfil ativo, as permissões, as gravações operacionais, uploads privados e recuperação de acesso. Teste os formulários, Turnstile, e-mails e logs somente depois de configurar os respectivos serviços.

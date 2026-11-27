@@ -1,14 +1,10 @@
 # Liberação do esquema Supabase
 
-As 13 migrações do clone foram aplicadas ao projeto igbuurshmqrnpgpnyusa. A base da aplicação está vazia. Não as reaplique manualmente nem edite os arquivos já aplicados.
+Crie uma migration nova em `supabase/migrations/` para cada alteração de esquema. Revise SQL, dependências, grants, RLS, funções e políticas de Storage antes de aplicar no projeto correto.
 
-## Próximas alterações
+## Smoke test
 
-1. Crie uma nova migração SQL numerada em supabase/migrations/.
-2. Revise dependências, grants, RLS e acesso a Storage.
-3. Aplique-a somente ao projeto Love Sênior depois de revisão do SQL.
-4. Consulte as migrações registradas e execute npm run supabase:smoke após receber a chave de servidor.
-5. Consulte os Supabase Advisors e registre qualquer alerta pendente.
+`npm run supabase:smoke` é somente leitura (`read-only`). Ele confere a conexão e os recursos esperados; não aplica migrations, não cria usuários e não grava dados.
 
-Não faça reset nem rollback no projeto sem uma janela de manutenção e cópia de segurança aprovada.
+Após mudanças DDL, consulte as migrations registradas e os Supabase Advisors. Não faça reset nem rollback sem backup e uma janela de manutenção aprovados.
 

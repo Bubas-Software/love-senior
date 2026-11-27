@@ -53,7 +53,10 @@ afterEach(() => {
 
 describe("createAssignment no adapter legado", () => {
   it("reativa o histórico exato e não tenta inserir outra linha", async () => {
-    mocks.query.mockResolvedValueOnce([inactiveAssignment]).mockResolvedValueOnce([restoredAssignment]);
+    mocks.query
+      .mockResolvedValueOnce([inactiveAssignment])
+      .mockResolvedValueOnce([restoredAssignment])
+      .mockResolvedValueOnce([]);
     mocks.queryOne.mockResolvedValue(undefined);
 
     await expect(createAssignment(input)).resolves.toEqual(restoredAssignment);

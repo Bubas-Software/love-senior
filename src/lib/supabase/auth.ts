@@ -7,7 +7,7 @@ import {
   createSupabaseStatelessClient,
   type SupabaseCookieState,
 } from "./server";
-import { mapSupabaseSession, type SupabaseAuthUser, type SupabaseProfile } from "./roles";
+import { mapSupabaseRole, mapSupabaseSession, type SupabaseAuthUser, type SupabaseProfile, type SupabaseRoleContext } from "./roles";
 import type { NextRequest } from "next/server";
 
 const SUPABASE_GLOBAL_SIGN_OUT_TIMEOUT_MS = 5_000;
@@ -32,6 +32,32 @@ export type SupabaseSignInResult = {
   error: Error | null;
 };
 
+export async function getSupabaseRoleContextFromClient(
+  client: SupabaseClient,
+): Promise<SupabaseRoleContext | null | undefined> {
+  const { data, error } = await client.rpc("get_my_profile_role_context");
+  if (error) {
+    // Keep single-role deployments functional until the additive migration is
+    // applied. RLS still denies access when the database has multiple roles.
+    if (error.code === "PGRST202" || error.code === "42883") return undefined;
+    console.error("[supabase-auth] Não foi possível consultar os perfis de acesso da sessão.", {
+      error: error.message,
+    });
+    return null;
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  if (!row || !Array.isArray(row.available_roles)) return null;
+  const availableRoles = row.available_roles
+    .map(mapSupabaseRole)
+    .filter((role): role is NonNullable<typeof role> => role !== null);
+  if (!availableRoles.length) return null;
+  return {
+    availableRoles,
+    activeRole: mapSupabaseRole(row.active_role),
+    needsSelection: row.needs_selection === true,
+  };
+}
+
 export async function getSupabaseSessionFromClient(
   client: SupabaseClient,
 ): Promise<SessionPayload | null> {
@@ -55,7 +81,13 @@ export async function getSupabaseSessionFromClient(
     return null;
   }
 
-  return mapSupabaseSession(user as SupabaseAuthUser, profile as SupabaseProfile | null);
+  const roleContext = await getSupabaseRoleContextFromClient(client);
+  if (roleContext === null) return null;
+  return mapSupabaseSession(
+    user as SupabaseAuthUser,
+    profile as SupabaseProfile | null,
+    roleContext,
+  );
 }
 
 export async function getSupabaseSession(): Promise<SessionPayload | null> {

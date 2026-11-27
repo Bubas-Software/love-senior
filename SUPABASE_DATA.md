@@ -1,6 +1,6 @@
 # Dados e políticas — Supabase Love Sênior
 
-O projeto `igbuurshmqrnpgpnyusa` está ativo e recebeu as migrações do produto. As 15 tabelas públicas da aplicação estão vazias e com RLS habilitada. Não foram criados usuários nem inseridos registros fictícios.
+O projeto Supabase da Love Sênior armazena perfis, pacientes, vínculos de cuidadores, contatos, candidaturas, registros clínicos, auditoria, limites de uso, contratos, escalas e estruturas financeiras. Consulte o estado atual do banco antes de executar qualquer mudança remota.
 
 ## Domínio
 
@@ -11,7 +11,7 @@ As tabelas da aplicação em public têm RLS habilitada. Acesso autenticado é l
 ## Regras para desenvolvimento
 
 - Trate informações de saúde, contratos e dados de cuidadores como sensíveis.
-- Use somente contas autorizadas para a avaliação Love Sênior; não importe dados de outro cliente.
+- Use somente contas e dados autorizados pela Love Sênior; não importe dados de outro cliente.
 - Insira dados operacionais somente quando a Love Sênior confirmar a autorização, finalidade e tratamento aplicáveis.
 - Adicione novas alterações como migrações novas; não edite migrações já aplicadas.
 - Antes de habilitar formulários, configure a chave server-side e Turnstile.

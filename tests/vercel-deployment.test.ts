@@ -41,11 +41,26 @@ describe("preparação do deploy Vercel", () => {
   });
 
   it("usa um ícone compatível com o decodificador do Turbopack", () => {
-    const iconPath = join(projectRoot, "src/app/icon.svg");
+    const iconPath = join(projectRoot, "src/app/icon.png");
     const legacyFaviconPath = join(projectRoot, "src/app/favicon.ico");
 
     expect(existsSync(iconPath)).toBe(true);
-    expect(readFileSync(iconPath, "utf8")).toContain("<svg");
+    expect(readFileSync(iconPath).subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     expect(existsSync(legacyFaviconPath)).toBe(false);
+  });
+
+  it("indexa páginas públicas em produção e mantém prévias e páginas de acesso fora dos buscadores", () => {
+    const layout = readProjectFile("src/app/layout.tsx");
+    const login = readProjectFile("src/app/login/page.tsx");
+    const terms = readProjectFile("src/app/termos/page.tsx");
+    const privacy = readProjectFile("src/app/privacidade/page.tsx");
+    const careers = readProjectFile("src/app/trabalhe-conosco/page.tsx");
+
+    expect(layout).toContain("robots: isPreviewDeployment()");
+    expect(layout).toContain("{ index: true, follow: true }");
+    expect(login).toContain("robots: { index: false, follow: false }");
+    expect(terms).toContain("robots: { index: false, follow: false }");
+    expect(privacy).toContain("robots: { index: false, follow: false }");
+    expect(careers).not.toContain("robots:");
   });
 });

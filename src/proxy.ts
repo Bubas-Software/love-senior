@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
-import { isSafePreview } from "@/lib/preview";
+import { isPreviewDeployment } from "@/lib/preview";
 import { runtimeValue } from "@/lib/runtime-config";
 import {
   getAuthProvider,
@@ -23,9 +23,9 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const safePreview = isSafePreview();
+  const previewDeployment = isPreviewDeployment();
 
-  if (safePreview) {
+  if (previewDeployment) {
     const isLogout = pathname === "/api/auth/logout" &&
       req.method.toUpperCase() === "POST";
     if (pathname.startsWith("/api/") && !isLogout) {
@@ -49,10 +49,9 @@ export async function proxy(req: NextRequest) {
   const matchedPrefix = Object.keys(ROLE_PREFIX).find((p) => pathname.startsWith(p));
   if (!matchedPrefix) return NextResponse.next();
 
-  if (safePreview) {
+  if (previewDeployment) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
-    url.searchParams.set("preview", "segura");
     return NextResponse.redirect(url);
   }
 
@@ -83,6 +82,33 @@ export async function proxy(req: NextRequest) {
       url.searchParams.set("next", pathname);
       return NextResponse.redirect(url);
     }
+    const { query, queryOne } = await import("@/lib/db");
+    const user = await queryOne<{ session_version: number }>(
+      "SELECT session_version FROM users WHERE id = $1 AND deleted_at IS NULL",
+      [payload.userId]
+    );
+    const memberships = await query<{ role: Role }>(
+      `SELECT access.role
+       FROM user_access_roles AS access
+       JOIN users AS profile ON profile.id = access.user_id
+       WHERE access.user_id = $1 AND access.active = 1 AND profile.deleted_at IS NULL
+       ORDER BY access.is_default DESC, access.role`,
+      [payload.userId],
+    );
+    const roles = memberships.map((membership) => membership.role);
+    if (!user || user.session_version !== payload.sessionVersion || !roles.includes(payload.role)) {
+      const url = req.nextUrl.clone();
+      url.pathname = "/login";
+      url.searchParams.set("next", pathname);
+      return NextResponse.redirect(url);
+    }
+    if (roles.length > 1 && payload.profileSelected !== true) {
+      const url = req.nextUrl.clone();
+      url.pathname = "/selecionar-perfil";
+      url.search = "";
+      url.searchParams.set("next", `${pathname}${req.nextUrl.search}`);
+      return NextResponse.redirect(url);
+    }
     if (
       (payload.role !== requiredRole && !(
         requiredRole === "admin"
@@ -93,17 +119,6 @@ export async function proxy(req: NextRequest) {
       const url = req.nextUrl.clone();
       url.pathname = roleHomePath(payload.role);
       url.search = "";
-      return NextResponse.redirect(url);
-    }
-    const { queryOne } = await import("@/lib/db");
-    const user = await queryOne<{ role: string; session_version: number }>(
-      "SELECT role, session_version FROM users WHERE id = $1 AND deleted_at IS NULL",
-      [payload.userId]
-    );
-    if (!user || user.role !== payload.role || user.session_version !== payload.sessionVersion) {
-      const url = req.nextUrl.clone();
-      url.pathname = "/login";
-      url.searchParams.set("next", pathname);
       return NextResponse.redirect(url);
     }
     return NextResponse.next();

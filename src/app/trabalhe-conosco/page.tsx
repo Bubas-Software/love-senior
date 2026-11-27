@@ -11,7 +11,6 @@ export const metadata: Metadata = {
   title: "Trabalhe conosco",
   description:
     "Cadastre seu perfil para oportunidades como cuidador, técnico de enfermagem, enfermeiro ou outro profissional na Love Sênior.",
-  robots: { index: false, follow: false },
 };
 
 const PROFESSIONAL_BENEFITS = [

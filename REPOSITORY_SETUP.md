@@ -1,21 +1,15 @@
-# Preparação do repositório
+# Repositório e deploy
 
-O código Love Sênior está em uma pasta independente, sem histórico Git importado. O remoto Git ainda não foi informado.
+O repositório do produto é `https://github.com/Bubas-Software/love-senior`. A configuração `vercel.json` declara o build Next.js usado pela Vercel.
 
-## Ao receber o destino Git
+## Fluxo de publicação
 
-1. Inicialize um repositório independente, caso esta pasta ainda não tenha .git, e adicione somente arquivos revisados.
-2. Confirme que .env, .env.local, node_modules, builds e dados locais estão excluídos.
-3. Configure o remoto Love Sênior informado pela equipe.
-4. Revise os workflows antes do primeiro push. O workflow herdado executa checagens e build; não publica o site.
+1. O CI executa auditoria de dependências de produção, typecheck, lint, testes e build Next.js.
+2. A integração GitHub/Vercel cria deploys de prévia para branches e pull requests.
+3. Commits na branch de produção geram um deploy Production pela Vercel.
+4. As variáveis secretas ficam no ambiente correto da Vercel e nunca entram no Git.
 
-## Estado atual
+As variáveis `VERCEL_ENV=preview` mantêm prévias sem login, APIs ou gravações. Não configure credenciais Production nos ambientes Preview.
 
-- Nome do app: love-senior-demo (projeto Vercel ainda não criado).
-- Projeto Supabase: igbuurshmqrnpgpnyusa em sa-east-1, com dados operacionais existentes.
-- A migração `20261104183000_schedule_payroll_override` está versionada localmente, mas ainda não foi aplicada ao projeto remoto.
-- O consentimento de acesso ao time Vercel Bubas Software e o domínio continuam pendentes.
-- Indexação: desativada durante o período de avaliação operacional.
-- Typecheck, lint e build Next para Vercel passaram.
-- Auditoria de produção: zero vulnerabilidades. Dependências de desenvolvimento ainda têm alertas; atualizações que exigiriam mudanças breaking não foram forçadas.
+Consulte [DEPLOY.md](./DEPLOY.md) para a configuração operacional e [OPERATIONS.md](./OPERATIONS.md) para a rotina de manutenção.
 

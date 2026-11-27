@@ -1,14 +1,22 @@
-# Provisionamento do primeiro usuário
+# Provisionamento de usuários
 
-O esquema do produto está no projeto Love Sênior e ainda não contém usuários da aplicação. Não há administrador de demonstração.
+Use o fluxo administrativo da aplicação para administrar contas após a primeira conta Admin. O script abaixo provisiona essa conta inicial por Supabase Auth e sincroniza o perfil da aplicação.
 
-Quando o proprietário fornecer as credenciais, execute o provisionamento em ambiente local confiável:
+## Ordem de configuração
 
-1. Se .env.local ainda não existir, copie .env.example para .env.local.
-2. Preencha SUPABASE_PROVISION_EMAIL, SUPABASE_PROVISION_NAME, SUPABASE_PROVISION_PASSWORD (12 ou mais caracteres) e SUPABASE_PROVISION_ROLE=admin.
-3. Preencha SUPABASE_SECRET_KEY ou SUPABASE_SERVICE_ROLE_KEY, somente em .env.local. Use exatamente uma chave server-side.
-4. Execute npm run supabase:provision-user.
-5. Remova a senha temporária do arquivo após a criação e valide o login com a conta aprovada.
+1. Revise as migrations necessárias e confirme o projeto Supabase de destino antes de aplicá-las.
+2. Configure e revise o Supabase Storage e suas políticas de acesso.
+3. Defina `LOVE_SENIOR_AUTH_PROVIDER=supabase`, `LOVE_SENIOR_DATA_PROVIDER=supabase` e `LOVE_SENIOR_STORAGE_PROVIDER=supabase`.
+4. Configure `SUPABASE_URL`, `SUPABASE_SECRET_KEY` ou `SUPABASE_SERVICE_ROLE_KEY` no ambiente local seguro. Use somente uma chave administrativa server-side.
+5. Configure o e-mail, nome, senha inicial e papel `admin`; use o script para provisionar a conta inicial.
 
-Nunca copie a chave administrativa para um arquivo versionado, variável NEXT_PUBLIC_*, issue ou log. Para produção, faça o provisionamento em uma sessão segura e remova os valores do ambiente ao terminar.
+## Variáveis e argumentos
+
+O script aceita `SUPABASE_URL`, `SUPABASE_PROVISION_EMAIL`, `SUPABASE_PROVISION_NAME`, `SUPABASE_PROVISION_PASSWORD`, `SUPABASE_PROVISION_ROLE` e, opcionalmente, `SUPABASE_PROVISION_PHONE` e `SUPABASE_PROVISION_RESET_PASSWORD`.
+
+Os argumentos equivalentes são `--url`, `--email`, `--name`, `--password`, `--role`, `--phone` e `--reset-password`. A senha deve ter 12 ou mais caracteres. O script suporta os papéis `admin`, `familia` e `cuidador`.
+
+Use `npm run supabase:provision-user` depois de preencher `.env.local`, ou invoque diretamente `node scripts/provision-supabase-user.mjs` com as opções necessárias. Remova credenciais temporárias após a operação e confirme o acesso pelo login normal.
+
+Nunca coloque uma chave administrativa em variável `NEXT_PUBLIC_*`, arquivo versionado, issue ou log. Não compartilhe senhas por canais públicos.
 

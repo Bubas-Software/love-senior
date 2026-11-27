@@ -21,6 +21,7 @@ import {
 import { ScheduleHistoryConflictError } from "./schedule-errors";
 import { FinanceConflictError, FinanceNotFoundError } from "./finance-errors";
 import { buildFinanceCashFlow, financeChartRange, shiftFinanceMonth } from "./finance-utils";
+import { CoordinatorAccessConflictError } from "./coordinator-access-errors";
 
 export type User = {
   id: string;
@@ -32,6 +33,7 @@ export type User = {
   session_version: number;
   deleted_at: string | null;
   created_at: string;
+  membership_active?: boolean;
 };
 
 export type CoordinatorAccount = {
@@ -39,6 +41,7 @@ export type CoordinatorAccount = {
   name: string;
   email: string;
   active: boolean;
+  profileActive: boolean;
   created_at: string;
 };
 
@@ -414,6 +417,11 @@ export async function getUserByEmail(email: string): Promise<User | undefined> {
   return queryOne<User>("SELECT * FROM users WHERE email = $1 AND deleted_at IS NULL", [email]);
 }
 
+export async function findUserByEmailIncludingInactive(email: string): Promise<User | undefined> {
+  if (shouldUseSupabaseData()) return supabaseData.findUserByEmailIncludingInactive(email);
+  return queryOne<User>("SELECT * FROM users WHERE lower(email) = lower($1)", [email.trim()]);
+}
+
 export async function getUserById(id: string): Promise<User | undefined> {
   if (shouldUseSupabaseData()) return supabaseData.getUserById(id);
   return queryOne<User>("SELECT * FROM users WHERE id = $1", [id]);
@@ -426,9 +434,47 @@ export async function getUsersByIds(ids: string[]): Promise<User[]> {
   return query<User>(`SELECT * FROM users WHERE id IN (${placeholders})`, ids);
 }
 
-export async function listUsersByRole(role: string): Promise<User[]> {
-  if (shouldUseSupabaseData()) return supabaseData.listUsersByRole(role);
-  return query<User>("SELECT * FROM users WHERE role = $1 AND deleted_at IS NULL ORDER BY name", [role]);
+export async function listUsersByRole(role: string, includeInactive = false): Promise<User[]> {
+  if (shouldUseSupabaseData()) return supabaseData.listUsersByRole(role, includeInactive);
+  const users = await query<User>(
+    `SELECT users.*, user_access_roles.active AS membership_active
+     FROM users
+     INNER JOIN user_access_roles ON user_access_roles.user_id = users.id
+     WHERE user_access_roles.role = $1
+       ${includeInactive ? "" : "AND user_access_roles.active = 1 AND users.deleted_at IS NULL"}
+     ORDER BY users.name`,
+    [role],
+  );
+  return users.map((user) => ({ ...user, membership_active: Boolean(user.membership_active) }));
+}
+
+export async function listUserRoles(userId: string): Promise<User["role"][]> {
+  if (shouldUseSupabaseData()) return supabaseData.listUserRoles(userId);
+  const rows = await query<{ role: User["role"] }>(
+    "SELECT role FROM user_access_roles WHERE user_id = $1 AND active = 1 ORDER BY is_default DESC, role",
+    [userId],
+  );
+  return rows.map((row) => row.role);
+}
+
+export async function grantCoordinatorRole(userId: string, grantedBy: string): Promise<void> {
+  if (shouldUseSupabaseData()) return supabaseData.grantCoordinatorRole(userId, grantedBy);
+  const user = await getUserById(userId);
+  if (!user) throw new CoordinatorAccessConflictError("Conta não encontrada.");
+  if (user.deleted_at) throw new CoordinatorAccessConflictError("A conta está inativa. Reative a conta antes de adicionar outro acesso.");
+  const roles = await listUserRoles(userId);
+  if (roles.includes("admin") || user.role === "admin") {
+    throw new CoordinatorAccessConflictError("O acesso de administrador não pode ser combinado com outros perfis.");
+  }
+  await query(
+    `INSERT INTO user_access_roles (user_id, role, active, is_default, granted_by, updated_at)
+     VALUES ($1, 'coordenador_operacional', 1, 0, $2, CURRENT_TIMESTAMP)
+     ON CONFLICT (user_id, role) DO UPDATE SET
+       active = 1,
+       granted_by = excluded.granted_by,
+       updated_at = CURRENT_TIMESTAMP`,
+    [userId, grantedBy],
+  );
 }
 
 export async function createCoordinatorAccount(input: {
@@ -445,9 +491,10 @@ export async function createCoordinatorAccount(input: {
     role: "coordenador_operacional",
   });
   if (!input.active) {
-    await query("UPDATE users SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1 AND role = 'coordenador_operacional'", [user.id]);
+    await query("UPDATE users SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1", [user.id]);
+    await query("UPDATE user_access_roles SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND role = 'coordenador_operacional'", [user.id]);
   }
-  return { id: user.id, name: user.name, email: user.email, active: input.active, created_at: user.created_at };
+  return { id: user.id, name: user.name, email: user.email, active: input.active, profileActive: input.active, created_at: user.created_at };
 }
 
 export async function listCoordinatorAccounts(): Promise<CoordinatorAccount[]> {
@@ -458,16 +505,39 @@ export async function listCoordinatorAccounts(): Promise<CoordinatorAccount[]> {
     email: string;
     deleted_at: string | null;
     created_at: string;
+    membership_active: boolean | number;
   }>(
-    "SELECT id, name, email, deleted_at, created_at FROM users WHERE role = 'coordenador_operacional' ORDER BY name",
+    `SELECT users.id, users.name, users.email, users.deleted_at, users.created_at,
+            user_access_roles.active AS membership_active
+     FROM users
+     INNER JOIN user_access_roles ON user_access_roles.user_id = users.id
+     WHERE user_access_roles.role = 'coordenador_operacional'
+     ORDER BY users.name`,
   );
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
     email: row.email,
-    active: row.deleted_at === null,
+    active: row.deleted_at === null && Boolean(row.membership_active),
+    profileActive: row.deleted_at === null,
     created_at: row.created_at,
   }));
+}
+
+export async function revokeCoordinatorRole(id: string): Promise<void> {
+  if (shouldUseSupabaseData()) return supabaseData.revokeCoordinatorRole(id);
+  const user = await getUserById(id);
+  const coordinatorRole = await queryOne<{ active: number }>(
+    "SELECT active FROM user_access_roles WHERE user_id = $1 AND role = 'coordenador_operacional'",
+    [id],
+  );
+  if (!user || !coordinatorRole) {
+    throw new Error("Acesso de Coordenador operacional não encontrado.");
+  }
+  await query(
+    "DELETE FROM user_access_roles WHERE user_id = $1 AND role = 'coordenador_operacional'",
+    [id],
+  );
 }
 
 export async function updateCoordinatorAccount(
@@ -476,7 +546,11 @@ export async function updateCoordinatorAccount(
 ): Promise<void> {
   if (shouldUseSupabaseData()) return supabaseData.updateCoordinatorAccount(id, patch);
   const target = await getUserById(id);
-  if (!target || target.role !== "coordenador_operacional") {
+  const coordinatorRole = await queryOne<{ active: number }>(
+    "SELECT active FROM user_access_roles WHERE user_id = $1 AND role = 'coordenador_operacional'",
+    [id],
+  );
+  if (!target || !coordinatorRole) {
     throw new Error("Conta de Coordenador operacional não encontrada.");
   }
   const assignments: string[] = [];
@@ -488,12 +562,18 @@ export async function updateCoordinatorAccount(
   if (patch.name !== undefined) add("name", patch.name);
   if (patch.email !== undefined) add("email", patch.email);
   if (patch.password !== undefined) add("password_hash", hashPassword(patch.password));
-  if (patch.active !== undefined) add("deleted_at", patch.active ? null : new Date().toISOString());
   if (assignments.length) {
     values.push(id);
     await query(
-      `UPDATE users SET ${assignments.join(", ")} WHERE id = $${values.length} AND role = 'coordenador_operacional'`,
+      `UPDATE users SET ${assignments.join(", ")} WHERE id = $${values.length}`,
       values,
+    );
+  }
+  if (patch.active !== undefined) {
+    if (target.deleted_at) throw new Error("A conta está inativa globalmente. Reative a conta antes de alterar o acesso de coordenação.");
+    await query(
+      "UPDATE user_access_roles SET active = $1, updated_at = CURRENT_TIMESTAMP WHERE user_id = $2 AND role = 'coordenador_operacional'",
+      [patch.active ? 1 : 0, id],
     );
   }
 }
@@ -507,10 +587,17 @@ export async function createUser(input: {
 }): Promise<User> {
   if (shouldUseSupabaseData()) return supabaseData.createUser(input);
   const id = randomUUID();
-  await query(
-    "INSERT INTO users (id, name, email, password_hash, role, phone) VALUES ($1,$2,$3,$4,$5,$6)",
-    [id, input.name, input.email.toLowerCase().trim(), hashPassword(input.password), input.role, input.phone || null]
-  );
+  await executeBatch([
+    {
+      text: "INSERT INTO users (id, name, email, password_hash, role, phone) VALUES ($1,$2,$3,$4,$5,$6)",
+      params: [id, input.name, input.email.toLowerCase().trim(), hashPassword(input.password), input.role, input.phone || null],
+    },
+    {
+      text: `INSERT INTO user_access_roles (user_id, role, active, is_default)
+             VALUES ($1,$2,1,1) ON CONFLICT (user_id, role) DO NOTHING`,
+      params: [id, input.role],
+    },
+  ]);
   return (await getUserById(id))!;
 }
 
@@ -530,6 +617,11 @@ export async function createManualCaregiver(input: {
     {
       text: "INSERT INTO users (id, name, email, password_hash, role, phone) VALUES ($1,$2,$3,$4,'cuidador',$5)",
       params: [userId, input.name, normalizedEmail, hashPassword(input.password), input.phone || null],
+    },
+    {
+      text: `INSERT INTO user_access_roles (user_id, role, active, is_default)
+             VALUES ($1,'cuidador',1,1) ON CONFLICT (user_id, role) DO NOTHING`,
+      params: [userId],
     },
     {
       text: `INSERT INTO caregiver_profiles
@@ -743,7 +835,9 @@ export async function updatePatient(id: string, fields: Partial<Patient>): Promi
   if (sets.length === 0) return;
   values.push(id);
   await query(`UPDATE patients SET ${sets.join(", ")} WHERE id = $${i}`, values);
-  if ("family_user_id" in fields) await syncLegacyCaregiverPayrollForPatient(id, brazilToday());
+  if ("family_user_id" in fields || "status" in fields) {
+    await syncLegacyCaregiverPayrollForPatient(id, brazilToday());
+  }
 }
 
 export async function deletePatient(id: string): Promise<void> {
@@ -803,7 +897,10 @@ export async function createAssignment(input: { patient_id: string; caregiver_us
        RETURNING *`,
       [inactiveAssignment.id]
     );
-    if (restored[0]) return restored[0];
+    if (restored[0]) {
+      await syncLegacyCaregiverPayrollForPatient(input.patient_id, brazilToday());
+      return restored[0];
+    }
 
     const activeAfterRace = await queryOne<Assignment>(
       `SELECT * FROM caregiver_assignments
@@ -837,10 +934,15 @@ export async function createAssignment(input: { patient_id: string; caregiver_us
 
 export async function deactivateAssignment(id: string): Promise<void> {
   if (shouldUseSupabaseData()) return supabaseData.deactivateAssignment(id);
+  const assignment = await queryOne<{ patient_id: string }>(
+    "SELECT patient_id FROM caregiver_assignments WHERE id = $1",
+    [id],
+  );
   await query(
     "UPDATE caregiver_assignments SET active = 0, end_date = strftime('%Y-%m-%d','now') WHERE id = $1",
     [id]
   );
+  if (assignment) await syncLegacyCaregiverPayrollForPatient(assignment.patient_id, brazilToday());
 }
 
 export async function isCaregiverAssignedToPatient(caregiverUserId: string, patientId: string): Promise<boolean> {
@@ -867,9 +969,15 @@ export async function listCaregiverScheduleEntriesForPatient(
             s.profession, s.created_at, s.updated_at
      FROM caregiver_schedule_entries s
      JOIN caregiver_assignments a ON a.id = s.caregiver_assignment_id
+     JOIN patients patient ON patient.id = a.patient_id
      WHERE a.patient_id = $1 AND s.scheduled_date >= $2 AND s.scheduled_date < $3
+       AND (s.scheduled_date <= $4 OR (
+         a.active = 1
+         AND (a.end_date IS NULL OR s.scheduled_date <= a.end_date)
+         AND patient.status = 'ativo'
+       ))
      ORDER BY s.scheduled_date, s.start_time, s.id`,
-    [patientId, startDate, endDateExclusive],
+    [patientId, startDate, endDateExclusive, brazilToday()],
   );
 }
 
@@ -887,10 +995,16 @@ export async function listCaregiverScheduleEntriesForCaregiver(
             s.profession, s.created_at, s.updated_at
      FROM caregiver_schedule_entries s
      JOIN caregiver_assignments a ON a.id = s.caregiver_assignment_id
-     WHERE a.caregiver_user_id = $1 AND a.active = 1
+     JOIN patients patient ON patient.id = a.patient_id
+     WHERE a.caregiver_user_id = $1
        AND s.scheduled_date >= $2 AND s.scheduled_date < $3
+       AND (s.scheduled_date <= $4 OR (
+         a.active = 1
+         AND (a.end_date IS NULL OR s.scheduled_date <= a.end_date)
+         AND patient.status = 'ativo'
+       ))
      ORDER BY s.scheduled_date, s.start_time, s.id`,
-    [caregiverUserId, startDate, endDateExclusive],
+    [caregiverUserId, startDate, endDateExclusive, brazilToday()],
   );
 }
 
@@ -908,10 +1022,16 @@ export async function listCaregiverScheduleEntriesForProfessional(
             s.profession, s.created_at, s.updated_at
      FROM caregiver_schedule_entries s
      JOIN caregiver_assignments a ON a.id = s.caregiver_assignment_id
+     JOIN patients patient ON patient.id = a.patient_id
      WHERE a.caregiver_user_id = $1
        AND s.scheduled_date >= $2 AND s.scheduled_date < $3
+       AND (s.scheduled_date <= $4 OR (
+         a.active = 1
+         AND (a.end_date IS NULL OR s.scheduled_date <= a.end_date)
+         AND patient.status = 'ativo'
+       ))
      ORDER BY s.scheduled_date, s.start_time, s.id`,
-    [caregiverUserId, startDate, endDateExclusive],
+    [caregiverUserId, startDate, endDateExclusive, brazilToday()],
   );
 }
 
@@ -923,8 +1043,14 @@ export async function getCaregiverScheduleEntry(id: string): Promise<CaregiverSc
             s.profession, s.created_at, s.updated_at
      FROM caregiver_schedule_entries s
      JOIN caregiver_assignments a ON a.id = s.caregiver_assignment_id
-     WHERE s.id = $1`,
-    [id],
+     JOIN patients patient ON patient.id = a.patient_id
+     WHERE s.id = $1
+       AND (s.scheduled_date <= $2 OR (
+         a.active = 1
+         AND (a.end_date IS NULL OR s.scheduled_date <= a.end_date)
+         AND patient.status = 'ativo'
+       ))`,
+    [id, brazilToday()],
   );
 }
 
@@ -1085,13 +1211,18 @@ async function syncLegacyCaregiverPayroll(scheduleIds: string[]): Promise<void> 
     caregiver_user_id: string;
     caregiver_name: string | null;
     patient_name: string | null;
+    patient_status: Patient["status"];
+    assignment_active: boolean | number;
+    assignment_end_date: string | null;
     created_by: string | null;
     amount_cents: number | null;
     schedule_amount_overridden: boolean | number;
   }>(
     `SELECT entry.id, entry.scheduled_date, entry.profession,
             assignment.caregiver_user_id, caregiver.name AS caregiver_name,
-            patient.name AS patient_name, entry.created_by,
+            patient.name AS patient_name, patient.status AS patient_status,
+            assignment.active AS assignment_active, assignment.end_date AS assignment_end_date,
+            entry.created_by,
             coalesce(entry.payroll_amount_cents_override, (SELECT rate.amount_cents
              FROM family_patient_service_rates AS rate
              JOIN patients AS patient ON patient.id = rate.patient_id
@@ -1117,6 +1248,29 @@ async function syncLegacyCaregiverPayroll(scheduleIds: string[]): Promise<void> 
     await executeBatch(commands.splice(0));
   }
   for (const entry of rows) {
+    const futureShiftCancelled = entry.scheduled_date > currentDate && (
+      !Boolean(entry.assignment_active)
+      || (entry.assignment_end_date !== null && entry.scheduled_date > entry.assignment_end_date)
+      || entry.patient_status === "inativo"
+    );
+    if (futureShiftCancelled) {
+      commands.push({
+        text: `DELETE FROM finance_expenses
+               WHERE caregiver_schedule_entry_id = $1 AND paid_on IS NULL
+                 AND caregiver_payroll_amount_overridden = 0`,
+        params: [entry.id],
+      });
+      commands.push({
+        text: `UPDATE caregiver_schedule_entries
+               SET payroll_rate_status = CASE WHEN EXISTS (
+                 SELECT 1 FROM finance_expenses WHERE caregiver_schedule_entry_id = $1
+               ) THEN 'gerado' ELSE 'valor_pendente' END
+               WHERE id = $1`,
+        params: [entry.id],
+      });
+      if (commands.length >= 80) await flushCommands();
+      continue;
+    }
     const amountCents = Number.isSafeInteger(entry.amount_cents) && (entry.amount_cents || 0) > 0
       ? entry.amount_cents
       : null;
@@ -1579,6 +1733,11 @@ export async function createCaregiverAccess(input: {
         hashPassword(input.password),
         profile.phone,
       ],
+    },
+    {
+      text: `INSERT INTO user_access_roles (user_id, role, active, is_default)
+             VALUES ($1,'cuidador',1,1) ON CONFLICT (user_id, role) DO NOTHING`,
+      params: [userId],
     },
     {
       text: `UPDATE caregiver_profiles
@@ -2080,8 +2239,20 @@ export async function getFinanceDashboardSnapshot(month: string): Promise<Financ
          ON assignment.id = entry.caregiver_assignment_id
        LEFT JOIN patients AS patient ON patient.id = assignment.patient_id
        WHERE expense.expense_date >= $1 AND expense.expense_date < $2
+         AND (
+           expense.caregiver_schedule_entry_id IS NULL
+           OR entry.id IS NULL
+           OR expense.paid_on IS NOT NULL
+           OR expense.caregiver_payroll_amount_overridden = 1
+           OR entry.scheduled_date <= $3
+           OR (
+             assignment.active = 1
+             AND (assignment.end_date IS NULL OR entry.scheduled_date <= assignment.end_date)
+             AND patient.status = 'ativo'
+           )
+         )
        ORDER BY expense.expense_date DESC, expense.created_at DESC`,
-      [monthStart, monthEnd],
+      [monthStart, monthEnd, brazilToday()],
     ),
     query<FinanceReceiptMovement>(
       "SELECT received_on, amount_cents FROM finance_receipts WHERE received_on >= $1 AND received_on < $2",

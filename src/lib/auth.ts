@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { runtimeValue } from "./runtime-config";
 import { resolveAuthProvider, type AuthProvider } from "./auth-provider";
 import { getSupabaseSession } from "./supabase/auth";
-import { isSafePreview } from "./preview";
+import { isPreviewDeployment } from "./preview";
 
 export type Role = "admin" | "coordenador_operacional" | "familia" | "cuidador";
 
@@ -13,6 +13,9 @@ export type SessionPayload = {
   name: string;
   role: Role;
   sessionVersion: number;
+  availableRoles?: Role[];
+  roleSelectionRequired?: boolean;
+  profileSelected?: boolean;
 };
 
 const SESSION_COOKIE = "love_senior_session";
@@ -50,11 +53,20 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       typeof payload.sessionVersion === "number" &&
       (payload.role === "admin" || payload.role === "coordenador_operacional" || payload.role === "familia" || payload.role === "cuidador")
     ) {
+      const availableRoles = Array.isArray(payload.availableRoles)
+        ? payload.availableRoles.filter((role): role is Role =>
+          role === "admin" || role === "coordenador_operacional" || role === "familia" || role === "cuidador")
+        : undefined;
       return {
         userId: payload.userId,
         name: payload.name,
         role: payload.role,
         sessionVersion: payload.sessionVersion,
+        ...(availableRoles ? { availableRoles } : {}),
+        ...(typeof payload.roleSelectionRequired === "boolean"
+          ? { roleSelectionRequired: payload.roleSelectionRequired }
+          : {}),
+        ...(payload.profileSelected === true ? { profileSelected: true } : {}),
       };
     }
     return null;
@@ -64,7 +76,7 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
 }
 
 export async function getSession(): Promise<SessionPayload | null> {
-  if (isSafePreview()) return null;
+  if (isPreviewDeployment()) return null;
   return getAuthProvider() === "supabase" ? getSupabaseSession() : getLegacySession();
 }
 
@@ -75,21 +87,32 @@ export function getAuthProvider(): AuthProvider {
 }
 
 async function getLegacySession(): Promise<SessionPayload | null> {
-  const { queryOne } = await import("./db");
+  const { query, queryOne } = await import("./db");
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const payload = await verifySessionToken(token);
   if (!payload) return null;
 
-  const user = await queryOne<{ role: Role; session_version: number }>(
-    "SELECT role, session_version FROM users WHERE id = $1 AND deleted_at IS NULL",
+  const user = await queryOne<{ session_version: number }>(
+    "SELECT session_version FROM users WHERE id = $1 AND deleted_at IS NULL",
     [payload.userId]
   );
-  if (!user || user.role !== payload.role || user.session_version !== payload.sessionVersion) {
+  if (!user || user.session_version !== payload.sessionVersion) {
     return null;
   }
-  return payload;
+  const memberships = await query<{ role: Role }>(
+    `SELECT access.role
+     FROM user_access_roles AS access
+     JOIN users AS profile ON profile.id = access.user_id
+     WHERE access.user_id = $1 AND access.active = 1 AND profile.deleted_at IS NULL
+     ORDER BY access.is_default DESC, access.role`,
+    [payload.userId],
+  );
+  const availableRoles = memberships.map((membership) => membership.role);
+  if (!availableRoles.includes(payload.role)) return null;
+  const roleSelectionRequired = availableRoles.length > 1 && payload.profileSelected !== true;
+  return { ...payload, availableRoles, roleSelectionRequired };
 }
 
 export function roleHomePath(role: Role): string {

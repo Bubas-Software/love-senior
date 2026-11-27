@@ -82,16 +82,24 @@ async function bootstrapAdminIfConfigured(): Promise<void> {
     .first<{ total: number }>();
   if (Number(existing?.total || 0) > 0) return;
 
-  await statement(
+  const adminId = randomUUID();
+  await getBinding().batch([
+    statement(
     "INSERT INTO users (id, name, email, password_hash, role, phone) VALUES ($1,$2,$3,$4,'admin',$5)",
     [
-      randomUUID(),
+      adminId,
       runtimeValue("LOVE_SENIOR_BOOTSTRAP_ADMIN_NAME")?.trim() || "Administrador Love Sênior",
       email,
       bcrypt.hashSync(password, 10),
       runtimeValue("LOVE_SENIOR_BOOTSTRAP_ADMIN_PHONE")?.trim() || null,
     ]
-  ).run();
+    ),
+    statement(
+      `INSERT INTO user_access_roles (user_id, role, active, is_default)
+       VALUES ($1, 'admin', 1, 1) ON CONFLICT (user_id, role) DO NOTHING`,
+      [adminId],
+    ),
+  ]);
 }
 
 async function recoverAdminIfConfigured(): Promise<void> {
@@ -160,6 +168,13 @@ async function recoverAdminIfConfigured(): Promise<void> {
     );
   }
   writes.push(
+    binding
+      .prepare(
+        `INSERT INTO user_access_roles (user_id, role, active, is_default)
+         VALUES (?1, 'admin', 1, 1)
+         ON CONFLICT (user_id, role) DO UPDATE SET active = 1, is_default = 1, updated_at = CURRENT_TIMESTAMP`
+      )
+      .bind(adminUserId),
     binding
       .prepare(
         "UPDATE password_reset_tokens SET used_at = COALESCE(used_at, CURRENT_TIMESTAMP) WHERE user_id = ?1"

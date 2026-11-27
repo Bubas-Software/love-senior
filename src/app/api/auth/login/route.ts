@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyPassword, createSessionToken, SESSION_COOKIE_NAME, roleHomePath } from "@/lib/auth";
 import { getAuthProvider } from "@/lib/auth";
-import { isSafePreview } from "@/lib/preview";
+import { isPreviewDeployment } from "@/lib/preview";
 import { consumeRateLimit, isSameOriginRequest } from "@/lib/abuse-prevention";
 import { isValidEmail } from "@/lib/validation";
 import {
@@ -11,9 +11,9 @@ import {
 import { signInWithSupabase } from "@/lib/supabase/auth";
 
 export async function POST(req: NextRequest) {
-  if (isSafePreview()) {
+  if (isPreviewDeployment()) {
     return NextResponse.json(
-      { error: "Área restrita indisponível nesta prévia sanitizada." },
+      { error: "O acesso aos portais não está disponível neste ambiente de prévia." },
       { status: 403 }
     );
   }
@@ -56,24 +56,42 @@ export async function POST(req: NextRequest) {
       const response = NextResponse.json({
         ok: true,
         role: result.session.role,
-        redirect: roleHomePath(result.session.role),
+        availableRoles: result.session.availableRoles,
+        needsRoleSelection: result.session.roleSelectionRequired === true,
+        redirect: result.session.roleSelectionRequired
+          ? "/selecionar-perfil"
+          : roleHomePath(result.session.role),
       });
       return applySupabaseCookieState(response, state);
     }
 
-    const { getUserByEmail } = await import("@/lib/data");
+    const { getUserByEmail, listUserRoles } = await import("@/lib/data");
     const user = await getUserByEmail(email);
     if (!user || !verifyPassword(password, user.password_hash)) {
       return NextResponse.json({ error: "E-mail ou senha inválidos." }, { status: 401 });
     }
 
+    const availableRoles = await listUserRoles(user.id);
+    if (!availableRoles.length) {
+      return NextResponse.json({ error: "Esta conta não tem um perfil de acesso ativo." }, { status: 403 });
+    }
+    const role = availableRoles.includes(user.role) ? user.role : availableRoles[0];
+    const needsRoleSelection = availableRoles.length > 1;
     const token = await createSessionToken({
       userId: user.id,
       name: user.name,
-      role: user.role,
+      role,
       sessionVersion: user.session_version,
+      availableRoles,
+      profileSelected: !needsRoleSelection,
     });
-    const res = NextResponse.json({ ok: true, role: user.role, redirect: roleHomePath(user.role) });
+    const res = NextResponse.json({
+      ok: true,
+      role,
+      availableRoles,
+      needsRoleSelection,
+      redirect: needsRoleSelection ? "/selecionar-perfil" : roleHomePath(role),
+    });
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       secure: req.nextUrl.protocol === "https:",

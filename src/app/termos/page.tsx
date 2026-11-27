@@ -5,7 +5,8 @@ import { PublicNav } from "@/components/PublicNav";
 
 export const metadata: Metadata = {
   title: "Termos de Uso em revisão",
-  description: "Termos de uso da Love Sênior para revisão antes da avaliação operacional.",
+  description: "Termos de uso da plataforma Love Sênior.",
+  robots: { index: false, follow: false },
 };
 
 export default function TermsPage() {
@@ -29,26 +30,26 @@ export default function TermsPage() {
             as regras de acesso e suporte e os canais oficiais. Solicite revisão jurídica.
           </aside>
           <div className="space-y-8 rounded-2xl border border-[var(--border)] bg-white p-6 shadow-[0_12px_35px_rgba(72,35,31,0.06)] sm:p-10">
-            <LegalSection title="Finalidade da avaliação">
-              <p>Esta versão está sendo preparada para a Love Sênior testar os fluxos operacionais do site e dos portais. Os serviços, as responsabilidades de cada perfil e o suporte devem ser confirmados pela empresa antes da liberação.</p>
+            <LegalSection title="Uso da plataforma">
+              <p>A plataforma apoia a organização dos serviços e o acompanhamento das informações disponibilizadas a cada perfil. O escopo dos serviços, as responsabilidades e os canais de suporte devem ser confirmados pela Love Sênior.</p>
               <p>O sistema não oferece orientação médica nem substitui a avaliação dos profissionais responsáveis pelo cuidado.</p>
             </LegalSection>
 
             <LegalSection title="Acesso e informações">
               <ul className="list-disc space-y-2 pl-5">
                 <li>Use apenas contas autorizadas e não compartilhe suas credenciais.</li>
-                <li>Insira somente informações necessárias e autorizadas pela Love Sênior para a avaliação.</li>
+                <li>Insira somente informações necessárias e autorizadas pela Love Sênior para a prestação dos serviços.</li>
                 <li>Não envie dados de saúde ou documentos sem a autorização e os procedimentos definidos pela empresa.</li>
                 <li>Comunique à Love Sênior qualquer uso indevido, erro de acesso ou falha de segurança.</li>
               </ul>
             </LegalSection>
 
             <LegalSection title="Portais e registros">
-              <p>As áreas de administração, família e cuidador têm permissões diferentes. A Love Sênior deve configurar as contas e revisar as informações inseridas durante o período de avaliação.</p>
+              <p>As áreas de administração, família e cuidador têm permissões diferentes. A Love Sênior administra as contas e os acessos conforme as funções de cada pessoa.</p>
             </LegalSection>
 
             <LegalSection title="Privacidade e contato">
-              <p>A Política de Privacidade ainda está em revisão. Consulte o <Link className="font-semibold text-[var(--brand)] underline" href="/privacidade">rascunho da Política de Privacidade</Link> e siga as orientações da Love Sênior sobre os dados autorizados para o teste.</p>
+              <p>A Política de Privacidade ainda está em revisão. Consulte o <Link className="font-semibold text-[var(--brand)] underline" href="/privacidade">rascunho da Política de Privacidade</Link> e siga as orientações da Love Sênior sobre o tratamento das informações.</p>
               <p>O canal de contato será informado quando a configuração oficial estiver pronta.</p>
             </LegalSection>
           </div>

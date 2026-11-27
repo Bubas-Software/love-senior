@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { roleHomePath } from "../src/lib/auth";
 import { canAccessAdminPath, canCoordinatorAccessAdminPath } from "../src/lib/route-access";
-import { mapSupabaseRole } from "../src/lib/supabase/roles";
+import { mapSupabaseRole, mapSupabaseSession } from "../src/lib/supabase/roles";
 import { parseScheduleMutation } from "../src/lib/schedule-admin";
 
 const validSchedule = {
@@ -19,6 +19,24 @@ describe("acesso do Coordenador operacional", () => {
   it("mapeia o papel e direciona a sessão ao painel administrativo", () => {
     expect(mapSupabaseRole("coordenador_operacional")).toBe("coordenador_operacional");
     expect(roleHomePath("coordenador_operacional")).toBe("/admin");
+  });
+
+  it("mantém os papéis originais e exige seleção quando a conta tem múltiplos perfis", () => {
+    expect(mapSupabaseSession(
+      { id: "profile-id", email: "familia@example.com" },
+      { name: "Família", role: "familia", active: true },
+      {
+        availableRoles: ["familia", "coordenador_operacional"],
+        activeRole: null,
+        needsSelection: true,
+      },
+    )).toMatchObject({
+      role: "familia",
+      availableRoles: ["familia", "coordenador_operacional"],
+      roleSelectionRequired: true,
+      profileSelected: false,
+    });
+    expect(mapSupabaseRole("coordenador_operacional")).toBe("coordenador_operacional");
   });
 
   it("permite somente as áreas operacionais explicitamente autorizadas", () => {
@@ -122,5 +140,22 @@ describe("migration do Coordenador operacional", () => {
     expect(schedulesApi).toContain('delete safeEntry.payroll_rate_status');
     expect(schedulesApi).toContain('delete safeEntry.payroll_amount_cents_override');
     expect(patientPage).toContain('session.role === "admin" ? `/api/admin/patients/${patient.id}/records/${r.id}` : undefined');
+  });
+
+  it("adiciona vínculos de perfil e cancela remuneração automática futura de pacientes inativos", () => {
+    const migration = readFileSync(
+      join(process.cwd(), "supabase/migrations/20261118205238_love_senior_multi_profile_access_and_inactive_schedule_payroll.sql"),
+      "utf8",
+    );
+    expect(migration).toContain("create table public.profile_access_roles");
+    expect(migration).toContain("public.select_active_profile_role(text)");
+    expect(migration).toContain("selected.session_id = nullif(auth.jwt() ->> 'session_id', '')::uuid");
+    expect(migration).toContain("patient_status = 'inativo'");
+    expect(migration).toContain("expense.paid_on is null");
+    expect(migration).toContain("not expense.caregiver_payroll_amount_overridden");
+    expect(migration).toContain("patients_sync_inactive_schedule_payroll");
+    expect(migration).toContain("caregiver_assignments_sync_inactive_schedule_payroll");
+    expect(migration).toMatch(/create policy caregiver_schedule_entries_select_admin_coordinator_or_owner[\s\S]*?patient\.status = 'ativo'/);
+    expect(migration).toMatch(/create or replace function private\.can_read_caregiver_schedule[\s\S]*?patient\.status = 'ativo'/);
   });
 });

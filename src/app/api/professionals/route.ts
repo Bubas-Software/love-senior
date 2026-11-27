@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createProfessionalApplication } from "@/lib/data";
-import { isSafePreview } from "@/lib/preview";
+import { isPreviewDeployment } from "@/lib/preview";
 import { consumeRateLimit, isSameOriginRequest, verifyTurnstileToken } from "@/lib/abuse-prevention";
 import { cleanText, isValidEmail, normalizedPhoneDigits } from "@/lib/validation";
 
@@ -22,6 +22,13 @@ function cleanSelection(value: unknown, allowed: Set<string>): string[] {
 }
 
 export async function POST(req: NextRequest) {
+  if (isPreviewDeployment()) {
+    return NextResponse.json(
+      { error: "O envio de candidaturas não está disponível neste ambiente de prévia." },
+      { status: 403 },
+    );
+  }
+
   if (!isSameOriginRequest(req)) {
     return NextResponse.json({ error: "Origem da solicitação não autorizada." }, { status: 403 });
   }
@@ -98,10 +105,6 @@ export async function POST(req: NextRequest) {
       { error: "A verificação de segurança expirou ou é inválida. Conclua-a novamente e tente enviar." },
       { status: 400 },
     );
-  }
-
-  if (isSafePreview()) {
-    return NextResponse.json({ ok: true, preview: true });
   }
 
   try {

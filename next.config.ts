@@ -27,15 +27,15 @@ const supabaseOrigins = resolveSupabaseOrigins();
 
 /**
  * Tailwind and Turnstile use inline styles, so unsafe-inline remains a
- * compatibility exception until those styles can receive a nonce. No
- * advertising or analytics origins are enabled in this demo.
+ * compatibility exception until those styles can receive a nonce. The
+ * optional Ads component only loads Google scripts when an ID is configured.
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""} https://challenges.cloudflare.com`,
+  `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""} https://challenges.cloudflare.com https://www.googletagmanager.com`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://challenges.cloudflare.com",
-  `connect-src 'self' ${supabaseOrigins.join(" ")} https://challenges.cloudflare.com`,
+  "img-src 'self' data: blob: https://challenges.cloudflare.com https://www.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net",
+  `connect-src 'self' ${supabaseOrigins.join(" ")} https://challenges.cloudflare.com https://www.google-analytics.com https://analytics.google.com https://www.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net`,
   "font-src 'self' data:",
   "frame-src 'self' https://challenges.cloudflare.com",
   "media-src 'self'",
@@ -60,6 +60,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  distDir: process.env.LOVE_SENIOR_NEXT_DIST_DIR || ".next",
   async headers() {
     return [
       {

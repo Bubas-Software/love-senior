@@ -30,7 +30,7 @@ describe("SEC-ADS-ISOLATION", () => {
       expect(adsTag).toContain(prefix);
     }
 
-    expect(adsTag).toContain("if (!pathname || isPrivateRoute(pathname)) {");
+    expect(adsTag).toContain("if (!GOOGLE_ADS_ID || !pathname || isPrivateRoute(pathname)) {");
     expect(adsTag).toContain("cleanupGoogleAds();");
     expect(adsTag).toContain("return null;");
     expect(rootLayout).toContain("<GoogleAdsTag />");

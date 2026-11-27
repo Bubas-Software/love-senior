@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   consumeRateLimit: vi.fn(),
   createLead: vi.fn(),
-  isSafePreview: vi.fn(),
+  isPreviewDeployment: vi.fn(),
   isSameOriginRequest: vi.fn(),
   notifySafely: vi.fn(),
   verifyTurnstileToken: vi.fn(),
@@ -18,7 +18,7 @@ vi.mock("../src/lib/abuse-prevention", () => ({
 }));
 vi.mock("../src/lib/data", () => ({ createLead: mocks.createLead }));
 vi.mock("../src/lib/notifications", () => ({ notifySafely: mocks.notifySafely }));
-vi.mock("../src/lib/preview", () => ({ isSafePreview: mocks.isSafePreview }));
+vi.mock("../src/lib/preview", () => ({ isPreviewDeployment: mocks.isPreviewDeployment }));
 
 import { handlePublicLeadRequest } from "../src/lib/public-lead-request";
 
@@ -68,7 +68,7 @@ beforeEach(() => {
     retryAfterSeconds: 600,
   });
   mocks.createLead.mockResolvedValue(lead);
-  mocks.isSafePreview.mockReturnValue(false);
+  mocks.isPreviewDeployment.mockReturnValue(false);
   mocks.isSameOriginRequest.mockReturnValue(true);
   mocks.notifySafely.mockResolvedValue(undefined);
   mocks.verifyTurnstileToken.mockResolvedValue({ ok: true, configured: false, required: false });
@@ -81,6 +81,18 @@ afterEach(() => {
 });
 
 describe("W8-LEAD-01 canal oficial de leads", () => {
+  it("bloqueia gravações em ambientes de prévia", async () => {
+    mocks.isPreviewDeployment.mockReturnValue(true);
+
+    const response = await handlePublicLeadRequest(requestFor(validPayload) as never, "test/leads");
+
+    expect(response.status).toBe(403);
+    await expect(responseBody(response)).resolves.toEqual({
+      error: "O envio de solicitações não está disponível neste ambiente de prévia.",
+    });
+    expect(mocks.createLead).not.toHaveBeenCalled();
+  });
+
   it("persiste e responde sucesso sem chamar Resend", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);

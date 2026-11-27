@@ -30,6 +30,7 @@ function collectDocumentationAndExamples(directory: string): TextFile[] {
     ".codex",
     ".git",
     ".next",
+    "build",
     "coverage",
     "dist",
     "node_modules",

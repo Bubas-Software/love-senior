@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { DemoPreviewNotice } from "@/components/DemoPreviewNotice";
+import { PreviewDeploymentNotice } from "@/components/PreviewDeploymentNotice";
+import { GoogleAdsTag } from "@/components/GoogleAdsTag";
+import { isPreviewDeployment } from "@/lib/preview";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,14 +18,17 @@ export const metadata: Metadata = {
     "assistência domiciliar",
     "Love Sênior",
   ],
-  robots: { index: false, follow: false },
+  robots: isPreviewDeployment()
+    ? { index: false, follow: false }
+    : { index: true, follow: true },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="pt-BR" className="h-full antialiased">
       <body className="min-h-full flex flex-col">
-        <DemoPreviewNotice />
+        <PreviewDeploymentNotice />
+        <GoogleAdsTag />
         {children}
       </body>
     </html>

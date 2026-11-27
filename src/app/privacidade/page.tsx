@@ -5,7 +5,8 @@ import { PublicNav } from "@/components/PublicNav";
 
 export const metadata: Metadata = {
   title: "Política de Privacidade em revisão",
-  description: "Política de privacidade da Love Sênior em revisão para a avaliação operacional.",
+  description: "Política de privacidade da Love Sênior em revisão.",
+  robots: { index: false, follow: false },
 };
 
 export default function PrivacyPage() {
@@ -29,9 +30,9 @@ export default function PrivacyPage() {
             os prazos de retenção, os fornecedores envolvidos e o canal para pedidos de titulares, com revisão jurídica.
           </aside>
           <div className="space-y-8 rounded-2xl border border-[var(--border)] bg-white p-6 shadow-[0_12px_35px_rgba(72,35,31,0.06)] sm:p-10">
-            <LegalSection title="Tratamento de informações durante a avaliação">
+            <LegalSection title="Tratamento de informações">
               <p>Os formulários e portais podem receber contatos, candidaturas profissionais, dados de contas e registros de acompanhamento. A Love Sênior deve confirmar as finalidades, bases legais, responsáveis e dados necessários antes de usar cada fluxo.</p>
-              <p>Durante o teste, utilize somente informações autorizadas pela Love Sênior e necessárias para avaliar o funcionamento da plataforma.</p>
+              <p>Durante o uso da plataforma, devem ser inseridas somente informações necessárias e autorizadas pela Love Sênior para a prestação dos serviços.</p>
             </LegalSection>
 
             <LegalSection title="Fluxos que precisam de revisão">

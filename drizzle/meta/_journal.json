@@ -71,6 +71,13 @@
       "when": 1793818401773,
       "tag": "0009_schedule_payroll_override",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795035368248,
+      "tag": "0010_love_senior_user_access_roles",
+      "breakpoints": true
     }
   ]
 }

@@ -1,31 +1,23 @@
 # Operação Love Sênior
 
-## Estado do ambiente
+## Acessos
 
-- O projeto `igbuurshmqrnpgpnyusa` está ativo em `sa-east-1`.
-- As migrações estão aplicadas; as 15 tabelas públicas da aplicação estão vazias e com RLS habilitada.
-- Nenhuma conta, paciente, contato, escala, cobrança ou outro registro fictício foi criado no Supabase.
-- O `public.rls_auto_enable()` não pode mais ser executado por `PUBLIC`, `anon` ou `authenticated`.
-- `.env.local` aponta para Supabase Auth, dados e storage. A chave publishable está configurada; falta a chave server-side e a conta administrativa de teste.
+- Provisione contas individuais no Supabase Auth e sincronize o papel e o status pelo fluxo administrativo autorizado.
+- Desative acessos quando a pessoa deixar de precisar deles e revise periodicamente os usuários ativos.
+- Nunca compartilhe senhas nem use contas comuns entre pessoas.
 
-## Preparar o acesso
+## Atualizações
 
-1. Configure `SUPABASE_SECRET_KEY` apenas em `.env.local` ou no cofre do host.
-2. Preencha as variáveis `SUPABASE_PROVISION_*` da conta real autorizada para o teste.
-3. Execute `npm run supabase:provision-user` para criar a conta Supabase Auth e o perfil ativo.
-4. Inicie a aplicação com `npm run dev` ou publique no host escolhido.
-5. Entre em `/login` com o e-mail e a senha dessa conta. Admin pode cadastrar famílias, cuidadores e pacientes conforme o fluxo normal.
+1. Revise alterações de código e migrations antes da liberação.
+2. Confirme backups e plano de recuperação antes de mudanças no banco.
+3. Verifique RLS, grants, funções e políticas de Storage após mudanças de esquema.
+4. Publique pela integração GitHub/Vercel e confira o resultado do CI e do build.
+5. Faça uma verificação operacional de login, permissões, cadastros, escalas, registros clínicos e documentos autorizados.
 
-## Teste de sete dias
+## Dados e documentos
 
-O prazo começa quando a Love Sênior recebe o link e as credenciais. O aplicativo ainda não tem expiração automática por data; ao fim do teste, desative o perfil em `public.profiles` e encerre a conta de teste, conforme a decisão da Love Sênior.
+Trate dados de saúde, contratos e informações de cuidadores como sensíveis. Use somente dados autorizados pela Love Sênior, siga as regras de acesso configuradas para cada perfil e não importe dados de outro cliente. Não exponha `SUPABASE_SECRET_KEY` no navegador, em logs ou no Git.
 
-## Antes de enviar o link
+## Serviços externos
 
-- Configurar domínio, URLs de Auth e `LOVE_SENIOR_APP_URL`.
-- Confirmar termos, política de privacidade, contatos e canal de suporte.
-- Ativar Turnstile e configurar os serviços de e-mail/WhatsApp usados durante a avaliação.
-- Validar permissões RLS, uploads privados e recuperação de senha com a conta provisionada.
-- Manter `noindex` enquanto o teste estiver em andamento.
-
-Não copie dados de outro cliente nem crie registros fictícios no ambiente Love Sênior. Não exponha `SUPABASE_SECRET_KEY` no navegador.
+Configure domínio e redirects do Supabase Auth, remetente oficial, contatos, Turnstile e notificações nos ambientes apropriados. As prévias de branch permanecem isoladas e não devem usar variáveis de produção. Termos e política de privacidade ainda precisam de validação e publicação oficial.

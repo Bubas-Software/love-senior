@@ -1,5 +1,5 @@
 // Faixas de referência simplificadas para adultos idosos, usadas apenas para
-// sinalização visual no protótipo. Não substituem avaliação clínica.
+// sinalização visual na aplicação. Não substituem avaliação clínica.
 export type VitalStatus = "good" | "warning" | "critical";
 
 export function statusBP(systolic?: number | null, diastolic?: number | null): VitalStatus {

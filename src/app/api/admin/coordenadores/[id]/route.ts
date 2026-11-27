@@ -1,11 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiError } from "@/lib/api-error";
 import { requireRole } from "@/lib/guard";
-import { updateCoordinatorAccount } from "@/lib/data";
+import { revokeCoordinatorRole, updateCoordinatorAccount } from "@/lib/data";
 import { isValidEmail } from "@/lib/validation";
 import { DUPLICATE_ACCOUNT_EMAIL_MESSAGE, isDuplicateAccountEmailError } from "@/lib/user-errors";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const guard = await requireRole("admin");
+  if ("error" in guard) return guard.error;
+
+  const { id } = await params;
+  if (!UUID_PATTERN.test(id)) return NextResponse.json({ error: "Coordenador inválido." }, { status: 400 });
+  try {
+    await revokeCoordinatorRole(id);
+    return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return apiError(error, "api/admin/coordenadores/[id]", "Não foi possível remover o acesso de Coordenação.");
+  }
+}
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireRole("admin");

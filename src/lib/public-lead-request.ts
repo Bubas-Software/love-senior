@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createLead } from "./data";
-import { isSafePreview } from "./preview";
+import { isPreviewDeployment } from "./preview";
 import { consumeRateLimit, isSameOriginRequest, verifyTurnstileToken } from "./abuse-prevention";
 import { cleanText, isValidEmail, normalizedPhoneDigits } from "./validation";
 
 export async function handlePublicLeadRequest(req: NextRequest, logLabel: string) {
+  if (isPreviewDeployment()) {
+    return NextResponse.json(
+      { error: "O envio de solicitações não está disponível neste ambiente de prévia." },
+      { status: 403 },
+    );
+  }
+
   if (!isSameOriginRequest(req)) {
     return NextResponse.json({ error: "Origem da solicitação não autorizada." }, { status: 403 });
   }
@@ -70,10 +77,6 @@ export async function handlePublicLeadRequest(req: NextRequest, logLabel: string
       { error: "A verificação de segurança expirou ou é inválida. Conclua-a novamente e tente enviar." },
       { status: 400 },
     );
-  }
-
-  if (isSafePreview()) {
-    return NextResponse.json({ ok: true, preview: true });
   }
 
   try {

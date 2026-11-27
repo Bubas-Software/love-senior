@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthProvider } from "@/lib/auth";
-import { isSafePreview } from "@/lib/preview";
+import { isPreviewDeployment } from "@/lib/preview";
 import { consumeRateLimit, isSameOriginRequest } from "@/lib/abuse-prevention";
 import { isValidEmail } from "@/lib/validation";
 import {
@@ -12,6 +12,13 @@ const GENERIC_MESSAGE =
   "Se houver uma conta com este e-mail, enviaremos as instruções para criar uma nova senha.";
 
 export async function POST(req: NextRequest) {
+  if (isPreviewDeployment()) {
+    return NextResponse.json(
+      { error: "A recuperação de acesso não está disponível neste ambiente de prévia." },
+      { status: 403 },
+    );
+  }
+
   if (!isSameOriginRequest(req)) {
     return NextResponse.json({ error: "Origem da solicitação não autorizada." }, { status: 403 });
   }
@@ -35,10 +42,6 @@ export async function POST(req: NextRequest) {
       { error: "Muitas solicitações em pouco tempo. Aguarde alguns minutos e tente novamente." },
       { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
     );
-  }
-
-  if (isSafePreview()) {
-    return NextResponse.json({ ok: true, message: GENERIC_MESSAGE });
   }
 
   if (getAuthProvider() === "supabase") {

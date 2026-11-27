@@ -47,6 +47,14 @@ describe("fundação do provider de autenticação", () => {
         getUser,
       },
       from: vi.fn().mockReturnValue(query),
+      rpc: vi.fn().mockResolvedValue({
+        data: {
+          available_roles: ["familia"],
+          active_role: "familia",
+          needs_selection: false,
+        },
+        error: null,
+      }),
     } as never;
 
     await expect(getSupabaseProxySession(client)).resolves.toMatchObject({
@@ -174,8 +182,9 @@ describe("fronteira segura entre Supabase e legacy", () => {
 
   it("não coloca chave privada nos exemplos de ambiente", () => {
     const examples = `${readProjectFile(".env.example")}\n${readProjectFile("SUPABASE_AUTH.md")}`;
-    expect(examples).toContain("LOVE_SENIOR_AUTH_PROVIDER=legacy");
+    expect(examples).toContain("LOVE_SENIOR_AUTH_PROVIDER=supabase");
     expect(examples).toContain("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
-    expect(examples).not.toMatch(/SUPABASE_(?:SERVICE_ROLE|SECRET)[_-]?KEY/i);
+    expect(examples).not.toMatch(/(?:^|[\r\n])\s*NEXT_PUBLIC_SUPABASE_(?:SERVICE_ROLE|SECRET)[_-]?KEY\s*=/i);
+    expect(examples).not.toMatch(/(?:^|[\r\n])\s*SUPABASE_(?:SERVICE_ROLE|SECRET)[_-]?KEY\s*=[ \t]*\S/im);
   });
 });

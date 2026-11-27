@@ -52,7 +52,7 @@ describe("provisionamento operacional Supabase", () => {
     const secret = ["server", "secret", "somente-teste"].join("-");
     const environment = {
       ...cleanEnvironment(),
-      SUPABASE_URL: "https://demo-project.supabase.co",
+      SUPABASE_URL: "https://test-project.supabase.co",
       SUPABASE_SECRET_KEY: secret,
       SUPABASE_PROVISION_EMAIL: "admin@example.com",
       SUPABASE_PROVISION_NAME: "Administrador",
@@ -83,7 +83,7 @@ describe("provisionamento operacional Supabase", () => {
     const envExample = readFileSync(join(process.cwd(), ".env.example"), "utf8");
     const documentation = readFileSync(join(process.cwd(), "SUPABASE_PROVISIONING.md"), "utf8");
 
-    expect(envExample).toContain("LOVE_SENIOR_AUTH_PROVIDER=legacy");
+    expect(envExample).toContain("LOVE_SENIOR_AUTH_PROVIDER=supabase");
     expect(envExample).not.toMatch(/SUPABASE_(?:SERVICE_ROLE|SECRET)[_-]?KEY\s*=/i);
     expect(documentation).toContain("SUPABASE_SECRET_KEY");
     expect(documentation).toContain("SUPABASE_SERVICE_ROLE_KEY");

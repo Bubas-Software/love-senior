@@ -1,13 +1,13 @@
-# Ambiente de avaliação operacional
+# Ambiente de prévia e qualidade
 
 ## Local
 
-Copie `.env.example` para `.env.local`, preencha a chave publishable e a chave server-side do projeto Love Sênior, provisione a conta administrativa com `npm run supabase:provision-user` e inicie com `npm run dev`. O login usa Supabase Auth e as telas consultam as tabelas operacionais; não existe seed ou perfil de acesso sem senha.
+Copie `.env.example` para `.env.local`, configure as credenciais locais do Supabase e inicie com `npm run dev`. O ambiente local usa autenticação e gravações operacionais reais. Use somente dados autorizados e evite dados de pacientes em desenvolvimento.
 
 ## Hospedagem
 
-Ainda falta definir o host, domínio e URL do teste. Use variáveis separadas para o ambiente operacional, configure os redirects do Supabase Auth e mantenha as chaves secretas apenas no cofre do host. Pré-visualizações protegidas não devem compartilhar credenciais da operação.
+Branches e pull requests geram deploys de prévia na Vercel. Nesses deploys, login, APIs e gravações são bloqueados pelo código. Use variáveis Preview separadas e não associe esse ambiente a dados reais.
 
 ## Verificação antes de liberar
 
-Confirme login com a conta real autorizada, permissões de cada perfil, gravação de dados, upload privado, recuperação de senha, formulários, rate limit, e-mail, Turnstile e logs. Mantenha `noindex` durante o período de sete dias e desative a conta ao final.
+Antes de liberar uma alteração, confirme CI e build, permissões por perfil, gravações, uploads privados, recuperação de acesso, formulários, rate limit, e-mail, Turnstile e logs no ambiente apropriado. Aplique migrations somente após revisar o destino e o plano de recuperação.

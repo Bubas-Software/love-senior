@@ -45,13 +45,43 @@ const SERVICES: Array<{
     icon: "home",
     tone: "peach",
   },
+  {
+    title: "Soroterapia",
+    description: "Atendimento domiciliar conforme avaliação e indicação de profissional habilitado.",
+    icon: "medical",
+    tone: "sun",
+  },
+  {
+    title: "Motorista",
+    description: "Apoio em deslocamentos para consultas, exames e compromissos da rotina.",
+    icon: "clock",
+    tone: "mint",
+  },
+  {
+    title: "Diarista",
+    description: "Apoio pontual na limpeza e organização do lar, conforme combinado com a família.",
+    icon: "home",
+    tone: "peach",
+  },
+  {
+    title: "Doméstica",
+    description: "Apoio recorrente nas tarefas domésticas e na rotina da casa.",
+    icon: "home",
+    tone: "sun",
+  },
+  {
+    title: "Babá",
+    description: "Acompanhamento e cuidado infantil na rotina combinada com a família.",
+    icon: "person",
+    tone: "mint",
+  },
 ];
 
 const STEPS = [
   {
     number: "01",
     title: "Família entra em contato",
-    description: "Você preenche o formulário com as necessidades do paciente.",
+    description: "Você conversa com nossa equipe pelo WhatsApp sobre o cuidado que procura.",
   },
   {
     number: "02",
@@ -242,22 +272,29 @@ export default function HomePage() {
               </p>
             </div>
             <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {SERVICES.map((service, index) => (
-                <article key={service.title} className={`service-card service-card-${service.tone}`}>
-                  <div className="flex items-start justify-between gap-4">
-                    <span className="service-icon">
-                      <LineIcon name={service.icon} className="h-5 w-5" />
-                    </span>
-                    <span className="service-number">{String(index + 1).padStart(2, "0")}</span>
-                  </div>
-                  <h3 className="mt-6 text-lg font-bold tracking-[-0.02em] text-[var(--foreground)]">{service.title}</h3>
-                  <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{service.description}</p>
-                  <a href="/solicitar-cuidado" className="mt-6 inline-flex items-center gap-2 text-xs font-bold text-[var(--brand-dark)]">
-                    Conversar sobre este cuidado
-                    <LineIcon name="arrow" className="h-3.5 w-3.5" />
-                  </a>
-                </article>
-              ))}
+              {SERVICES.map((service, index) => {
+                const serviceWhatsappHref = getWhatsappHref(`Olá, gostaria de saber mais sobre ${service.title}.`);
+                return (
+                  <article key={service.title} className={`service-card service-card-${service.tone}`}>
+                    <div className="flex items-start justify-between gap-4">
+                      <span className="service-icon">
+                        <LineIcon name={service.icon} className="h-5 w-5" />
+                      </span>
+                      <span className="service-number">{String(index + 1).padStart(2, "0")}</span>
+                    </div>
+                    <h3 className="mt-6 text-lg font-bold tracking-[-0.02em] text-[var(--foreground)]">{service.title}</h3>
+                    <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{service.description}</p>
+                    <a
+                      href={serviceWhatsappHref || "/solicitar-cuidado"}
+                      {...(serviceWhatsappHref ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                      className="mt-6 inline-flex items-center gap-2 text-xs font-bold text-[var(--brand-dark)]"
+                    >
+                      Conversar sobre este cuidado
+                      <LineIcon name="arrow" className="h-3.5 w-3.5" />
+                    </a>
+                  </article>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -387,27 +424,18 @@ export default function HomePage() {
                   Encontre o cuidado adequado para sua família
                 </h2>
                 <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)] sm:text-base">
-                  Conte um pouco sobre o cuidado que sua família procura. Os canais de contato serão configurados antes da publicação.
+                  Converse diretamente com a equipe da Love Sênior sobre o cuidado que sua família procura.
                 </p>
               </div>
               <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
                 <a
-                  href="/solicitar-cuidado"
+                  href={whatsappHref || "/solicitar-cuidado"}
+                  {...(whatsappHref ? { target: "_blank", rel: "noopener noreferrer" } : {})}
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--brand-dark)] px-6 text-sm font-semibold text-white hover:bg-[var(--brand-deep)]"
                 >
-                  Preencher solicitação
+                  Conversar pelo WhatsApp
                   <LineIcon name="arrow" className="h-4 w-4" />
                 </a>
-                {whatsappHref ? (
-                  <a
-                    href={whatsappHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[var(--brand-dark)] bg-white px-6 text-sm font-semibold text-[var(--brand-dark)] hover:bg-[var(--brand-light)]"
-                  >
-                    Falar no WhatsApp
-                  </a>
-                ) : null}
               </div>
             </div>
           </div>

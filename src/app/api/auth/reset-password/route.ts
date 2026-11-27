@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthProvider } from "@/lib/auth";
-import { isSafePreview } from "@/lib/preview";
+import { isPreviewDeployment } from "@/lib/preview";
 import { consumeRateLimit, isSameOriginRequest } from "@/lib/abuse-prevention";
 import {
   applySupabaseCookieState,
@@ -9,9 +9,9 @@ import {
 import { updateSupabasePassword } from "@/lib/supabase/auth";
 
 export async function POST(req: NextRequest) {
-  if (isSafePreview()) {
+  if (isPreviewDeployment()) {
     return NextResponse.json(
-      { error: "A redefinição real está desativada nesta prévia segura." },
+      { error: "A redefinição de acesso não está disponível neste ambiente de prévia." },
       { status: 403 }
     );
   }
