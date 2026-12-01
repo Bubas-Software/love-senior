@@ -21,6 +21,24 @@ const ROLE_PREFIX: Record<string, Role> = {
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+function redirectRecoveryLinkFromHome(request: NextRequest): NextResponse | null {
+  if (
+    request.nextUrl.pathname !== "/" ||
+    request.nextUrl.searchParams.get("type") !== "recovery" ||
+    !request.nextUrl.searchParams.get("token_hash")
+  ) {
+    return null;
+  }
+
+  const callbackUrl = request.nextUrl.clone();
+  callbackUrl.pathname = "/auth/callback";
+
+  const response = NextResponse.redirect(callbackUrl);
+  response.headers.set("Cache-Control", "no-store, max-age=0");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  return response;
+}
+
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const previewDeployment = isPreviewDeployment();
@@ -42,6 +60,9 @@ export async function proxy(req: NextRequest) {
       );
     }
   }
+
+  const recoveryCallbackRedirect = redirectRecoveryLinkFromHome(req);
+  if (recoveryCallbackRedirect) return recoveryCallbackRedirect;
 
   const mutationSecurityResponse = enforceAdminMutationSecurity(req);
   if (mutationSecurityResponse) return mutationSecurityResponse;
@@ -135,5 +156,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/familia/:path*", "/cuidador/:path*", "/api/:path*"],
+  matcher: ["/", "/admin/:path*", "/familia/:path*", "/cuidador/:path*", "/api/:path*"],
 };
