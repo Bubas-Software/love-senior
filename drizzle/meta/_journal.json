@@ -78,6 +78,13 @@
       "when": 1795035368248,
       "tag": "0010_love_senior_user_access_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796169600000,
+      "tag": "0011_family_patient_contract_shifts",
+      "breakpoints": true
     }
   ]
 }

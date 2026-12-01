@@ -3,26 +3,30 @@ import { notFound } from "next/navigation";
 import { ContractManager } from "@/components/admin/ContractManager";
 import { DeleteButton } from "@/components/admin/DeleteButton";
 import { FamilyEditForm } from "@/components/admin/FamilyEditForm";
-import { FamilyPatientServiceRatesManager } from "@/components/admin/FamilyPatientServiceRatesManager";
+import { FamilyPatientContractShiftsManager } from "@/components/admin/FamilyPatientContractShiftsManager";
 import { PROFESSION_LABELS } from "@/components/admin/caregiver-directory";
 import { Card } from "@/components/ui/Card";
 import {
   getUserById,
   listContractDocuments,
+  listFamilyPatientContractShifts,
   listFamilyPatientServiceRates,
   listFamilyPatientServiceTypes,
   listPatientsByFamily,
   type FamilyPatientServiceRate,
+  type FamilyPatientContractShift,
 } from "@/lib/data";
 import { requirePageRole } from "@/lib/page-guard";
 
 function isMissingFamilyServiceRatesTable(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const candidate = error as { code?: unknown; message?: unknown };
-  if (candidate.code === "PGRST205") return true;
+  if (candidate.code === "PGRST205" || candidate.code === "PGRST202") return true;
   if (typeof candidate.message !== "string") return false;
   const message = candidate.message.toLowerCase();
-  return message.includes("family_patient_service_rates")
+  return (message.includes("family_patient_service_rates")
+    || message.includes("family_patient_contract_shifts")
+    || message.includes("admin_list_family_patient_contract_shifts"))
     && (message.includes("schema cache") || message.includes("does not exist"));
 }
 
@@ -40,11 +44,15 @@ export default async function AdminFamilyDetailPage({ params }: { params: Promis
   ]);
   const patientNameById = new Map(patients.map((patient) => [patient.id, patient.name]));
   let rates: FamilyPatientServiceRate[] = [];
+  let contractShifts: FamilyPatientContractShift[] = [];
   let serviceTypes: Awaited<ReturnType<typeof listFamilyPatientServiceTypes>> = [];
   let serviceRatesAvailable = true;
   if (isAdmin) {
     try {
-      rates = await listFamilyPatientServiceRates(family.id);
+      [rates, contractShifts] = await Promise.all([
+        listFamilyPatientServiceRates(family.id),
+        listFamilyPatientContractShifts(family.id),
+      ]);
     } catch (error) {
       if (!isMissingFamilyServiceRatesTable(error)) throw error;
       serviceRatesAvailable = false;
@@ -121,10 +129,11 @@ export default async function AdminFamilyDetailPage({ params }: { params: Promis
       </div>
 
       {isAdmin ? (
-        <FamilyPatientServiceRatesManager
+        <FamilyPatientContractShiftsManager
           familyId={family.id}
           patients={patients}
-          rates={rates}
+          shifts={contractShifts}
+          legacyRates={rates}
           today={today}
           available={serviceRatesAvailable}
         />
@@ -134,8 +143,8 @@ export default async function AdminFamilyDetailPage({ params }: { params: Promis
           {serviceTypes.length ? (
             <ul className="mt-3 space-y-2 text-sm text-[var(--foreground)]">
               {serviceTypes.map((service, index) => (
-                <li key={`${service.patient_id}-${service.profession}-${service.valid_from}-${index}`}>
-                  {patientNameById.get(service.patient_id) || "Paciente"} · {PROFESSION_LABELS[service.profession]}
+                <li key={`${service.patient_id}-${service.profession ?? "turno"}-${service.valid_from}-${index}`}>
+                  {patientNameById.get(service.patient_id) || "Paciente"} · {service.profession ? PROFESSION_LABELS[service.profession] : "Plantões por horário"}
                 </li>
               ))}
             </ul>

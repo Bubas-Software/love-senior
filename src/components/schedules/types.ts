@@ -27,6 +27,16 @@ export type ProfessionalOption = {
 
 export type SchedulePatientOption = { id: string; name: string };
 
+export type ExpectedContractShift = {
+  contract_shift_id: string;
+  patient_id: string;
+  scheduled_date: string;
+  profession: null;
+  start_time: string;
+  end_time: string;
+  ends_next_day: boolean;
+};
+
 export type SchedulePatientSummary = SchedulePatientOption & {
   status: "pendente" | "ativo" | "inativo";
   careLevel: string | null;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
-import type { ProfessionalOption, ScheduleEntry, SchedulePatientOption } from "./types";
+import type { ExpectedContractShift, ProfessionalOption, ScheduleEntry, SchedulePatientOption } from "./types";
 import { dateFromKey, dateKey, formatLongDate, formatMonth, formatShiftTime, formatTime, monthDays, PROFESSION_LABELS, timeToMinutes, WEEKDAYS } from "./date-utils";
 import { generateScheduleRecurrence, type ScheduleRecurrencePattern } from "@/lib/schedule-recurrence";
 
@@ -9,7 +9,7 @@ type CalendarProps =
   | { mode: "admin"; patientId: string; patientName: string; canManagePayroll: boolean }
   | { mode: "professional"; patients: SchedulePatientOption[] };
 
-type ScheduleResponse = { entries?: ScheduleEntry[]; professionals?: ProfessionalOption[]; error?: string };
+type ScheduleResponse = { entries?: ScheduleEntry[]; professionals?: ProfessionalOption[]; expected_shifts?: ExpectedContractShift[]; error?: string };
 
 type ScheduleDraft = {
   caregiver_user_id: string;
@@ -106,6 +106,7 @@ export function ScheduleCalendar(props: CalendarProps) {
   const [patientFilter, setPatientFilter] = useState("todos");
   const [entries, setEntries] = useState<ScheduleEntry[]>([]);
   const [professionals, setProfessionals] = useState<ProfessionalOption[]>([]);
+  const [expectedShifts, setExpectedShifts] = useState<ExpectedContractShift[]>([]);
   const [loadedMonth, setLoadedMonth] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -141,6 +142,7 @@ export function ScheduleCalendar(props: CalendarProps) {
             return {
               entries: [],
               professionals: roster.professionals,
+              expected_shifts: [],
               error: payload?.error || "Não foi possível carregar as escalas. Atualize a página e tente novamente.",
             };
           }
@@ -153,6 +155,7 @@ export function ScheduleCalendar(props: CalendarProps) {
       return {
         entries: payload.entries,
         professionals: mode === "admin" && Array.isArray(payload.professionals) ? payload.professionals : [],
+        expected_shifts: mode === "admin" && Array.isArray(payload.expected_shifts) ? payload.expected_shifts : [],
         error: undefined,
       };
   }, [mode, month, patientId]);
@@ -163,6 +166,7 @@ export function ScheduleCalendar(props: CalendarProps) {
       if (controller.signal.aborted) return;
       setEntries(result.entries);
       setProfessionals(result.professionals);
+      setExpectedShifts(result.expected_shifts);
       setLoadError(result.error || null);
       setLoadErrorMonth(result.error ? month : null);
       setLoadedMonth(month);
@@ -170,6 +174,7 @@ export function ScheduleCalendar(props: CalendarProps) {
       if (controller.signal.aborted) return;
       setEntries([]);
       setProfessionals([]);
+      setExpectedShifts([]);
       setLoadError(getErrorMessage(error, "Não foi possível carregar as escalas. Verifique a conexão e tente novamente."));
       setLoadErrorMonth(month);
       setLoadedMonth(month);
@@ -207,6 +212,17 @@ export function ScheduleCalendar(props: CalendarProps) {
     }
     return grouped;
   }, [visibleEntries]);
+
+  const expectedByDate = useMemo(() => {
+    const grouped = new Map<string, ExpectedContractShift[]>();
+    for (const shift of dataReadyForMonth && mode === "admin" ? expectedShifts : []) {
+      const dateShifts = grouped.get(shift.scheduled_date) || [];
+      dateShifts.push(shift);
+      grouped.set(shift.scheduled_date, dateShifts);
+    }
+    for (const dateShifts of grouped.values()) dateShifts.sort((a, b) => a.start_time.localeCompare(b.start_time));
+    return grouped;
+  }, [dataReadyForMonth, expectedShifts, mode]);
 
   const calendarDays = useMemo(() => monthDays(month), [month]);
   const selectedEntries = selectedDate ? entriesByDate.get(selectedDate) || [] : [];
@@ -249,6 +265,7 @@ export function ScheduleCalendar(props: CalendarProps) {
       const result = await fetchSchedule();
       setEntries(result.entries);
       setProfessionals(result.professionals);
+      setExpectedShifts(result.expected_shifts);
       setLoadError(result.error || null);
       setLoadErrorMonth(result.error ? month : null);
       setLoadedMonth(month);
@@ -256,6 +273,7 @@ export function ScheduleCalendar(props: CalendarProps) {
     } catch (error) {
       setEntries([]);
       setProfessionals([]);
+      setExpectedShifts([]);
       setLoadError(getErrorMessage(error, "Não foi possível carregar as escalas. Verifique a conexão e tente novamente."));
       setLoadErrorMonth(month);
       setLoadedMonth(month);
@@ -282,9 +300,16 @@ export function ScheduleCalendar(props: CalendarProps) {
     else clearDialogState();
   }
 
-  function startCreate() {
+  function startCreate(expected?: ExpectedContractShift) {
     if (!selectedDate) return;
-    setDraft({ caregiver_user_id: "", scheduled_date: selectedDate, start_time: "08:00", end_time: "20:00", ends_next_day: false, payroll_amount_cents_override: "" });
+    setDraft({
+      caregiver_user_id: "",
+      scheduled_date: selectedDate,
+      start_time: expected?.start_time || "08:00",
+      end_time: expected?.end_time || "20:00",
+      ends_next_day: expected?.ends_next_day || false,
+      payroll_amount_cents_override: "",
+    });
     setRecurrenceEnabled(false);
     setRecurrenceDraft(newRecurrenceDraft(selectedDate));
     setEditingId(null);
@@ -520,9 +545,10 @@ export function ScheduleCalendar(props: CalendarProps) {
               <tr key={weekIndex}>
                 {calendarDays.slice(weekIndex * 7, weekIndex * 7 + 7).map(({ date, key, inMonth }) => {
                   const dayEntries = entriesByDate.get(key) || [];
+                  const dayExpected = expectedByDate.get(key) || [];
                   const firstName = dayEntries[0] ? shiftDisplayName(dayEntries[0], mode, patientNames) : "";
                   const isToday = key === dateKey(new Date());
-                  const spokenLabel = `${formatLongDate(key)}${dayEntries.length ? `, ${dayEntries.length} ${dayEntries.length === 1 ? "plantão" : "plantões"}${firstName ? `, ${mode === "admin" ? "profissional" : "paciente"}: ${firstName}` : ""}` : ", sem plantões"}`;
+                  const spokenLabel = `${formatLongDate(key)}${dayEntries.length ? `, ${dayEntries.length} ${dayEntries.length === 1 ? "plantão" : "plantões"}${firstName ? `, ${mode === "admin" ? "profissional" : "paciente"}: ${firstName}` : ""}` : ", sem plantões"}${dayExpected.length ? `, ${dayExpected.length} turno${dayExpected.length === 1 ? "" : "s"} contratado${dayExpected.length === 1 ? " sem profissional" : "s sem profissional"}` : ""}`;
                   return (
                     <td key={key} className={`h-[4.65rem] border-b border-r border-[var(--border)] p-0 align-top last:border-r-0 sm:h-28 ${weekIndex === 5 ? "border-b-0" : ""} ${inMonth ? "bg-white" : "bg-[var(--surface-soft)]/70"}`}>
                       {inMonth ? (
@@ -549,6 +575,12 @@ export function ScheduleCalendar(props: CalendarProps) {
                               +{dayEntries.length - 1} {mode === "admin" ? "profissional" : "plantão"}{dayEntries.length > 2 ? "s" : ""}
                             </span>
                           )}
+                          {dayExpected.slice(0, 2).map((shift) => (
+                            <span key={`${shift.contract_shift_id}-${shift.start_time}`} title={`Sem profissional · ${shift.start_time}`} className="block max-w-full truncate rounded-md bg-amber-100 px-1 py-0.5 text-[0.52rem] font-semibold leading-tight text-amber-900 sm:px-1.5 sm:text-[0.65rem]">
+                              Sem profissional · {shift.start_time}
+                            </span>
+                          ))}
+                          {dayExpected.length > 2 && <span className="truncate pl-1 text-[0.52rem] font-semibold text-amber-900 sm:text-[0.65rem]">+{dayExpected.length - 2} sem profissional</span>}
                         </button>
                       ) : (
                         <span aria-hidden="true" className="flex h-full min-h-[4.65rem] items-start p-1 text-[0.65rem] text-[var(--muted-2)] sm:min-h-28 sm:p-2 sm:text-xs">
@@ -596,7 +628,7 @@ export function ScheduleCalendar(props: CalendarProps) {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h4 className="text-base font-semibold">Profissionais escalados</h4>
                   {!draft && (
-                    <button type="button" onClick={startCreate} disabled={saving} className="min-h-11 rounded-xl bg-[var(--brand)] px-4 text-sm font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-60">
+                    <button type="button" onClick={() => startCreate()} disabled={saving} className="min-h-11 rounded-xl bg-[var(--brand)] px-4 text-sm font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-60">
                       Adicionar profissional
                     </button>
                   )}
@@ -607,6 +639,16 @@ export function ScheduleCalendar(props: CalendarProps) {
                     Nenhum profissional escalado para esta data. Você pode adicionar um plantão.
                   </p>
                 )}
+
+                {(expectedByDate.get(selectedDate) || []).map((shift) => (
+                  <article key={`${shift.contract_shift_id}-${shift.start_time}`} className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <h5 className="font-semibold text-amber-950">Turno contratado sem profissional</h5>
+                      <p className="mt-1 text-sm text-amber-900">Horário: {shift.start_time}–{shift.end_time}{shift.ends_next_day ? " (dia seguinte)" : ""}</p>
+                    </div>
+                    {!draft && <button type="button" onClick={() => startCreate(shift)} disabled={saving} className="min-h-10 shrink-0 rounded-lg bg-[var(--brand)] px-3 text-sm font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-60">Vincular profissional</button>}
+                  </article>
+                ))}
 
                 {selectedEntries.map((entry) => (
                   <article key={entry.id} className="rounded-xl border border-[var(--border)] bg-white p-4">

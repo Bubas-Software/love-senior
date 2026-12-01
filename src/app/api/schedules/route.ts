@@ -6,6 +6,7 @@ import {
   listAssignmentsForPatient,
   listCaregiverProfiles,
   listAdminSchedulePayrollInfo,
+  listPatientExpectedContractShifts,
   listCaregiverScheduleEntriesForCaregiver,
   listCaregiverScheduleEntriesForPatient,
   listPatientsByCaregiver,
@@ -61,6 +62,13 @@ export async function GET(request: NextRequest) {
       listAssignmentsForPatient(patientId),
       listCaregiverProfiles(),
     ]);
+    const expected = await listPatientExpectedContractShifts(patientId, range.start, range.endExclusive);
+    const filledSlots = new Set(entries.map((entry) =>
+      `${entry.scheduled_date}|${entry.start_time.slice(0, 5)}|${entry.end_time.slice(0, 5)}|${entry.ends_next_day}`,
+    ));
+    const expectedShifts = expected.filter((shift) => !filledSlots.has(
+      `${shift.scheduled_date}|${shift.start_time}|${shift.end_time}|${shift.ends_next_day}`,
+    ));
     const allCaregiverIds = [...new Set([
       ...entries.map((entry) => entry.caregiver_user_id),
       ...assignments.map((assignment) => assignment.caregiver_user_id),
@@ -141,6 +149,7 @@ export async function GET(request: NextRequest) {
         start_date: professional.start_date,
         end_date: professional.end_date,
       })),
+      expected_shifts: expectedShifts,
     });
   } catch (error) {
     return apiError(error, "api/schedules", "Não foi possível carregar as escalas. Confirme se a migration de escalas já foi aplicada ao banco.");
