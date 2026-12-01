@@ -1,7 +1,6 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 
 type CacheEntry = {
   scope: string;
@@ -168,14 +167,14 @@ export function SessionDataCacheProvider({
   scope: string | null;
   children: ReactNode;
 }) {
-  const router = useRouter();
-
   useEffect(() => {
     if (scope) clearOtherSessionScopes(scope);
   }, [scope]);
 
   useEffect(() => {
-    const routeToLogin = () => router.push("/login");
+    // A full navigation discards Next's in-memory RSC cache as well as this
+    // data cache, preventing a later session from reusing another user's UI.
+    const routeToLogin = () => window.location.replace("/login");
     window.addEventListener("love-senior-session-invalid", routeToLogin);
 
     if (typeof BroadcastChannel === "undefined") {
@@ -198,7 +197,7 @@ export function SessionDataCacheProvider({
       window.removeEventListener("love-senior-session-invalid", routeToLogin);
       channel.close();
     };
-  }, [router]);
+  }, []);
 
   return (
     <SessionDataCacheContext.Provider value={scope}>

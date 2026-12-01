@@ -61,6 +61,13 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   distDir: process.env.LOVE_SENIOR_NEXT_DIST_DIR || ".next",
+  experimental: {
+    // Reuse authenticated RSC page segments during quick tab changes. This is
+    // a browser-side cache only; session transitions force a full navigation.
+    staleTimes: {
+      dynamic: 60,
+    },
+  },
   async headers() {
     return [
       {

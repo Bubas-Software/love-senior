@@ -1,11 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { clearSessionDataCacheAndNotifyTabs } from "@/components/SessionDataCacheProvider";
 
 export function LogoutButton() {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   async function handleLogout() {
@@ -14,8 +12,8 @@ export function LogoutButton() {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
-      router.push("/");
-      router.refresh();
+      // Reset the framework's in-memory route cache when the identity changes.
+      window.location.replace("/");
     }
   }
 
