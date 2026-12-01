@@ -612,17 +612,21 @@ export function ScheduleCalendar(props: CalendarProps) {
     }
   }
 
-  async function deleteSchedule(entry: ScheduleEntry) {
+  async function deleteSchedule(entry: ScheduleEntry, removeSeries = false) {
     setMutationError(null);
     setMutationMessage(null);
     setSaving(true);
     try {
-      const response = await fetch(`/api/admin/schedules/${encodeURIComponent(entry.id)}`, { method: "DELETE" });
-      const result = await response.json().catch(() => null) as { error?: string } | null;
+      const scope = removeSeries ? "?scope=series" : "";
+      const response = await fetch(`/api/admin/schedules/${encodeURIComponent(entry.id)}${scope}`, { method: "DELETE" });
+      const result = await response.json().catch(() => null) as { error?: string; deleted_count?: number } | null;
       if (!response.ok) throw new Error(result?.error || "Não foi possível remover a escala. Tente novamente.");
       const refreshed = await refreshSchedule();
       setDeleteTargetId(null);
-      setMutationMessage(refreshed ? "Escala removida." : "Escala removida. Atualize a página para carregar os dados mais recentes.");
+      const successMessage = removeSeries
+        ? `${result?.deleted_count || 0} plantões da repetição removidos.`
+        : "Plantão removido.";
+      setMutationMessage(refreshed ? successMessage : `${successMessage} Atualize a página para carregar os dados mais recentes.`);
     } catch (error) {
       setMutationError(getErrorMessage(error, "Não foi possível remover a escala. Verifique a conexão e tente novamente."));
     } finally {
@@ -850,12 +854,21 @@ export function ScheduleCalendar(props: CalendarProps) {
                     </div>
                     {deleteTargetId === entry.id && (
                       <div className="mt-4 rounded-lg border border-[var(--status-critical)]/30 bg-[var(--status-critical-bg)] p-3" role="group" aria-label={`Confirmação para remover ${entry.professional_name || "profissional"} da escala`}>
-                        <p className="text-sm font-medium text-[var(--foreground)]">Remover este plantão da escala?</p>
-                        <p className="mt-1 text-sm text-[var(--muted)]">A ação excluirá este horário deste paciente.</p>
+                        <p className="text-sm font-medium text-[var(--foreground)]">Como deseja remover este plantão?</p>
+                        <p className="mt-1 text-sm text-[var(--muted)]">
+                          {entry.recurrence_series_id
+                            ? "Você pode remover somente esta ocorrência ou toda a repetição, incluindo as datas anteriores e futuras."
+                            : "Este plantão não está vinculado a uma repetição e será removido individualmente."}
+                        </p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button type="button" onClick={() => void deleteSchedule(entry)} disabled={saving} className="min-h-10 rounded-lg bg-[var(--status-critical)] px-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60">
-                            {saving ? "Removendo…" : "Excluir plantão"}
+                            {saving ? "Removendo…" : "Remover somente este plantão"}
                           </button>
+                          {entry.recurrence_series_id && (
+                            <button type="button" onClick={() => void deleteSchedule(entry, true)} disabled={saving} className="min-h-10 rounded-lg border border-[var(--status-critical)] bg-white px-3 text-sm font-semibold text-[var(--status-critical)] hover:bg-[var(--status-critical-bg)] disabled:opacity-60">
+                              {saving ? "Removendo…" : "Remover todas as repetições"}
+                            </button>
+                          )}
                           <button type="button" onClick={() => setDeleteTargetId(null)} disabled={saving} className="min-h-10 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-sm font-medium text-[var(--foreground)] disabled:opacity-60">
                             Cancelar
                           </button>

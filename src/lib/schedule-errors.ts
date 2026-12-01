@@ -34,3 +34,19 @@ export function isPayrollPaidScheduleConflictError(error: unknown): boolean {
   const message = "message" in error && typeof error.message === "string" ? error.message : "";
   return message.includes("PAYROLL_PAID_SCHEDULE_CONFLICT");
 }
+
+export const SCHEDULE_RECURRENCE_PROTECTED_MESSAGE =
+  "Não foi possível remover a série inteira. Tente remover as ocorrências individualmente ou peça ajuda ao administrador.";
+
+export class ScheduleRecurrenceProtectedError extends Error {
+  constructor() {
+    super("SCHEDULE_RECURRENCE_FINANCIALLY_PROTECTED");
+    this.name = "ScheduleRecurrenceProtectedError";
+  }
+}
+
+export function isScheduleRecurrenceProtectedError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const message = "message" in error && typeof error.message === "string" ? error.message : "";
+  return message.includes("SCHEDULE_RECURRENCE_FINANCIALLY_PROTECTED");
+}

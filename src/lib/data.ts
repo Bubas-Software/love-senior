@@ -18,7 +18,7 @@ import {
   AssignmentConflictError,
   isAssignmentUniqueViolation,
 } from "./assignment-errors";
-import { ScheduleHistoryConflictError } from "./schedule-errors";
+import { ScheduleHistoryConflictError, ScheduleRecurrenceProtectedError } from "./schedule-errors";
 import { FinanceConflictError, FinanceNotFoundError } from "./finance-errors";
 import { buildFinanceCashFlow, financeChartRange, shiftFinanceMonth } from "./finance-utils";
 import { CoordinatorAccessConflictError } from "./coordinator-access-errors";
@@ -167,6 +167,7 @@ export type CaregiverScheduleEntry = {
   end_time: string;
   ends_next_day: boolean;
   profession: ProfessionalApplication["profession"];
+  recurrence_series_id?: string | null;
   payroll_rate_status?: PayrollRateStatus;
   payroll_amount_cents_override?: number | null;
   created_at: string;
@@ -1157,7 +1158,7 @@ export async function listCaregiverScheduleEntriesForPatient(
   return query<CaregiverScheduleEntry>(
     `SELECT s.id, s.caregiver_assignment_id, a.patient_id, a.caregiver_user_id,
             s.scheduled_date, s.start_time, s.end_time, s.ends_next_day,
-            s.profession, s.created_at, s.updated_at
+            s.profession, s.recurrence_series_id, s.created_at, s.updated_at
      FROM caregiver_schedule_entries s
      JOIN caregiver_assignments a ON a.id = s.caregiver_assignment_id
      JOIN patients patient ON patient.id = a.patient_id
@@ -1183,7 +1184,7 @@ export async function listCaregiverScheduleEntriesForCaregiver(
   return query<CaregiverScheduleEntry>(
     `SELECT s.id, s.caregiver_assignment_id, a.patient_id, a.caregiver_user_id,
             s.scheduled_date, s.start_time, s.end_time, s.ends_next_day,
-            s.profession, s.created_at, s.updated_at
+            s.profession, s.recurrence_series_id, s.created_at, s.updated_at
      FROM caregiver_schedule_entries s
      JOIN caregiver_assignments a ON a.id = s.caregiver_assignment_id
      JOIN patients patient ON patient.id = a.patient_id
@@ -1210,7 +1211,7 @@ export async function listCaregiverScheduleEntriesForProfessional(
   return query<CaregiverScheduleEntry>(
     `SELECT s.id, s.caregiver_assignment_id, a.patient_id, a.caregiver_user_id,
             s.scheduled_date, s.start_time, s.end_time, s.ends_next_day,
-            s.profession, s.created_at, s.updated_at
+            s.profession, s.recurrence_series_id, s.created_at, s.updated_at
      FROM caregiver_schedule_entries s
      JOIN caregiver_assignments a ON a.id = s.caregiver_assignment_id
      JOIN patients patient ON patient.id = a.patient_id
@@ -1231,7 +1232,7 @@ export async function getCaregiverScheduleEntry(id: string): Promise<CaregiverSc
   return queryOne<CaregiverScheduleEntry>(
     `SELECT s.id, s.caregiver_assignment_id, a.patient_id, a.caregiver_user_id,
             s.scheduled_date, s.start_time, s.end_time, s.ends_next_day,
-            s.profession, s.created_at, s.updated_at
+            s.profession, s.recurrence_series_id, s.created_at, s.updated_at
      FROM caregiver_schedule_entries s
      JOIN caregiver_assignments a ON a.id = s.caregiver_assignment_id
      JOIN patients patient ON patient.id = a.patient_id
@@ -1306,14 +1307,16 @@ export async function createCaregiverScheduleEntries(
   }
   if (shouldUseSupabaseData()) return supabaseData.createCaregiverScheduleEntries(inputs, actorUserId);
 
+  const recurrenceSeriesId = randomUUID();
   const scheduleIds = inputs.map(() => randomUUID());
   await executeBatch(inputs.map((input, index) => ({
     text: `INSERT INTO caregiver_schedule_entries
-       (id, caregiver_assignment_id, scheduled_date, start_time, end_time,
+       (id, recurrence_series_id, caregiver_assignment_id, scheduled_date, start_time, end_time,
         ends_next_day, profession, payroll_amount_cents_override, created_by, updated_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)`,
     params: [
       scheduleIds[index],
+      recurrenceSeriesId,
       input.caregiver_assignment_id,
       input.scheduled_date,
       input.start_time,
@@ -1384,6 +1387,61 @@ export async function deleteCaregiverScheduleEntry(id: string): Promise<void> {
     [id],
   );
   await query("DELETE FROM caregiver_schedule_entries WHERE id = $1", [id]);
+}
+
+export async function deleteCaregiverScheduleRecurrence(id: string): Promise<number> {
+  if (shouldUseSupabaseData()) return supabaseData.deleteCaregiverScheduleRecurrence(id);
+
+  const scheduleId = await queryOne<{ recurrence_series_id: string | null }>(
+    "SELECT recurrence_series_id FROM caregiver_schedule_entries WHERE id = $1",
+    [id],
+  );
+  if (!scheduleId?.recurrence_series_id) return 0;
+  const seriesId = scheduleId.recurrence_series_id;
+  const before = await queryOne<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM caregiver_schedule_entries WHERE recurrence_series_id = $1",
+    [seriesId],
+  );
+
+  await executeBatch([
+    {
+      text: `DELETE FROM finance_expenses
+       WHERE caregiver_schedule_entry_id IN (
+         SELECT id FROM caregiver_schedule_entries WHERE recurrence_series_id = $1
+       )
+         AND paid_on IS NULL
+         AND caregiver_payroll_amount_overridden = 0
+         AND NOT EXISTS (
+           SELECT 1
+           FROM caregiver_schedule_entries AS recurring
+           JOIN finance_expenses AS protected
+             ON protected.caregiver_schedule_entry_id = recurring.id
+           WHERE recurring.recurrence_series_id = $1
+             AND (protected.paid_on IS NOT NULL OR protected.caregiver_payroll_amount_overridden = 1)
+         )`,
+      params: [seriesId],
+    },
+    {
+      text: `DELETE FROM caregiver_schedule_entries
+       WHERE recurrence_series_id = $1
+         AND NOT EXISTS (
+           SELECT 1
+           FROM caregiver_schedule_entries AS recurring
+           JOIN finance_expenses AS protected
+             ON protected.caregiver_schedule_entry_id = recurring.id
+           WHERE recurring.recurrence_series_id = $1
+             AND (protected.paid_on IS NOT NULL OR protected.caregiver_payroll_amount_overridden = 1)
+         )`,
+      params: [seriesId],
+    },
+  ]);
+
+  const remaining = await queryOne<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM caregiver_schedule_entries WHERE recurrence_series_id = $1",
+    [seriesId],
+  );
+  if (Number(remaining?.total || 0) > 0) throw new ScheduleRecurrenceProtectedError();
+  return Number(before?.total || 0);
 }
 
 async function syncLegacyCaregiverPayroll(scheduleIds: string[]): Promise<void> {

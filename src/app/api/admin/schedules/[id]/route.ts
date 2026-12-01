@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/guard";
 import {
   deleteCaregiverScheduleEntry,
+  deleteCaregiverScheduleRecurrence,
   getCaregiverScheduleEntry,
   listAdminSchedulePayrollInfo,
   updateAdminCaregiverScheduleEntry,
@@ -13,6 +14,8 @@ import {
   isPayrollPaidScheduleConflictError,
   isScheduleOverlapConflictError,
   PAYROLL_PAID_SCHEDULE_CONFLICT_MESSAGE,
+  isScheduleRecurrenceProtectedError,
+  SCHEDULE_RECURRENCE_PROTECTED_MESSAGE,
   SCHEDULE_OVERLAP_CONFLICT_MESSAGE,
 } from "@/lib/schedule-errors";
 
@@ -62,18 +65,32 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: NextRequest, context: RouteContext) {
+export async function DELETE(request: NextRequest, context: RouteContext) {
   const guard = await requireRole("admin", "coordenador_operacional");
   if ("error" in guard) return guard.error;
 
   const { id } = await context.params;
   if (!UUID_PATTERN.test(id)) return NextResponse.json({ error: "Escala inválida." }, { status: 400 });
+  const scope = request.nextUrl.searchParams.get("scope");
+  if (scope && scope !== "series") {
+    return NextResponse.json({ error: "Tipo de remoção inválido." }, { status: 400 });
+  }
   try {
     const existing = await getCaregiverScheduleEntry(id);
     if (!existing) return NextResponse.json({ error: "Escala não encontrada." }, { status: 404 });
+    if (scope === "series") {
+      if (!existing.recurrence_series_id) {
+        return NextResponse.json({ error: "Este plantão não está vinculado a uma repetição." }, { status: 409 });
+      }
+      const deletedCount = await deleteCaregiverScheduleRecurrence(id);
+      return NextResponse.json({ ok: true, deleted_count: deletedCount });
+    }
     await deleteCaregiverScheduleEntry(id);
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (isScheduleRecurrenceProtectedError(error)) {
+      return NextResponse.json({ error: SCHEDULE_RECURRENCE_PROTECTED_MESSAGE }, { status: 409 });
+    }
     return apiError(error, "api/admin/schedules", "Não foi possível remover a escala.");
   }
 }

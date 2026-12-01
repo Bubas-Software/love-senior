@@ -432,6 +432,7 @@ function mapCaregiverScheduleEntry(
     end_time: normalizeTime(asString(row.end_time)) || "",
     ends_next_day: asBoolean(row.ends_next_day),
     profession: asProfession(row.profession),
+    recurrence_series_id: asNullableString(row.recurrence_series_id),
     ...(row.payroll_rate_status === "gerado" || row.payroll_rate_status === "valor_pendente"
       ? { payroll_rate_status: row.payroll_rate_status }
       : {}),
@@ -1403,7 +1404,7 @@ async function scheduleRowsForAssignments(
   );
   const { data, error } = await client
     .from("caregiver_schedule_entries")
-    .select("id,caregiver_assignment_id,scheduled_date,start_time,end_time,ends_next_day,profession,created_by,updated_by,created_at,updated_at")
+    .select("id,caregiver_assignment_id,scheduled_date,start_time,end_time,ends_next_day,profession,recurrence_series_id,created_by,updated_by,created_at,updated_at")
     .in("caregiver_assignment_id", assignments.map((assignment) => assignment.id))
     .gte("scheduled_date", startDate)
     .lt("scheduled_date", endDateExclusive)
@@ -1467,7 +1468,7 @@ export async function getCaregiverScheduleEntry(id: string): Promise<CaregiverSc
   const scheduleId = assertUuid(id, "Escala");
   const { data, error } = await client
     .from("caregiver_schedule_entries")
-    .select("id,caregiver_assignment_id,scheduled_date,start_time,end_time,ends_next_day,profession,created_by,updated_by,created_at,updated_at")
+    .select("id,caregiver_assignment_id,scheduled_date,start_time,end_time,ends_next_day,profession,recurrence_series_id,created_by,updated_by,created_at,updated_at")
     .eq("id", scheduleId)
     .maybeSingle();
   requireNoError("Não foi possível consultar escala Supabase", error);
@@ -1532,8 +1533,10 @@ export async function createCaregiverScheduleEntries(
     throw new Error("A recorrência deve conter entre 1 e 366 plantões.");
   }
   const client = await requestClient();
+  const recurrenceSeriesId = randomUUID();
   const rows = inputs.map((input) => ({
     id: randomUUID(),
+    recurrence_series_id: recurrenceSeriesId,
     caregiver_assignment_id: assertUuid(input.caregiver_assignment_id, "Vínculo da escala"),
     scheduled_date: input.scheduled_date,
     start_time: input.start_time,
@@ -1707,6 +1710,19 @@ export async function deleteCaregiverScheduleEntry(id: string): Promise<void> {
     .delete()
     .eq("id", assertUuid(id, "Escala"));
   requireNoError("Não foi possível remover escala Supabase", error);
+}
+
+export async function deleteCaregiverScheduleRecurrence(id: string): Promise<number> {
+  const client = await requestClient();
+  const { data, error } = await client.rpc("admin_delete_caregiver_schedule_recurrence", {
+    p_schedule_entry_id: assertUuid(id, "Escala"),
+  });
+  requireNoError("Não foi possível remover repetição Supabase", error);
+  const deletedCount = asNumber(data);
+  if (deletedCount === null || deletedCount < 1) {
+    throw new SupabaseDataError("Não foi possível confirmar a remoção das repetições.");
+  }
+  return deletedCount;
 }
 
 // ---------- Leads ----------

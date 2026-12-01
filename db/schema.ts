@@ -123,6 +123,7 @@ export const caregiverScheduleEntries = sqliteTable(
       .notNull()
       .references(() => caregiverAssignments.id, { onDelete: "restrict" }),
     scheduled_date: text("scheduled_date").notNull(),
+    recurrence_series_id: text("recurrence_series_id"),
     start_time: text("start_time").notNull(),
     end_time: text("end_time").notNull(),
     ends_next_day: integer("ends_next_day", { mode: "boolean" }).notNull().default(false),
@@ -147,6 +148,7 @@ export const caregiverScheduleEntries = sqliteTable(
       table.start_time,
     ),
     index("idx_schedule_date_assignment").on(table.scheduled_date, table.caregiver_assignment_id),
+    index("idx_schedule_recurrence_series").on(table.recurrence_series_id),
     check(
       "caregiver_schedule_entries_profession_check",
       sql`${table.profession} IN ('cuidador','tecnico_enfermagem','enfermeiro','outros')`,

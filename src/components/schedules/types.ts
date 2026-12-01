@@ -9,6 +9,7 @@ export type ScheduleEntry = {
   end_time: string;
   ends_next_day: boolean;
   profession: ScheduleProfession;
+  recurrence_series_id?: string | null;
   payroll_rate_status?: "valor_pendente" | "gerado";
   payroll_amount_cents_override?: number | null;
   professional_name?: string;

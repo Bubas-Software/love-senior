@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
             const safeEntry = { ...entry };
             delete safeEntry.payroll_rate_status;
             delete safeEntry.payroll_amount_cents_override;
+            delete safeEntry.recurrence_series_id;
             return {
               ...safeEntry,
               patient_name: patientNames.get(entry.patient_id) || "Paciente",
