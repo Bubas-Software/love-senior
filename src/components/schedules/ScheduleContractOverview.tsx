@@ -27,13 +27,16 @@ export function ScheduleContractOverview() {
   useEffect(() => {
     let active = true;
     const cached = readSessionDataCache<ScheduleContractOverviewData>(cacheScope, cacheKey, 15_000);
-    if (cached) {
-      setData(cached.value);
-      setError(null);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+    queueMicrotask(() => {
+      if (!active) return;
+      if (cached) {
+        setData(cached.value);
+        setError(null);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+    });
 
     if (cached?.fresh && attempt === 0) return () => { active = false; };
 

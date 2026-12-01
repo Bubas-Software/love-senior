@@ -247,13 +247,16 @@ export function ScheduleCalendar(props: CalendarProps) {
     let active = true;
     const cached = readSessionDataCache<LoadedScheduleResponse>(cacheScope, scheduleCacheKey, 15_000);
     if (cached) {
-      setRetrying(false);
-      setEntries(cached.value.entries);
-      setProfessionals(cached.value.professionals);
-      setExpectedShifts(cached.value.expected_shifts);
-      setLoadError(cached.value.error || null);
-      setLoadErrorMonth(cached.value.error ? month : null);
-      setLoadedMonth(month);
+      queueMicrotask(() => {
+        if (!active) return;
+        setRetrying(false);
+        setEntries(cached.value.entries);
+        setProfessionals(cached.value.professionals);
+        setExpectedShifts(cached.value.expected_shifts);
+        setLoadError(cached.value.error || null);
+        setLoadErrorMonth(cached.value.error ? month : null);
+        setLoadedMonth(month);
+      });
     }
     if (cached?.fresh) return () => { active = false; };
 

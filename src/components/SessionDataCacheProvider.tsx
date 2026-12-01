@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 
 type CacheEntry = {
   scope: string;
@@ -145,9 +146,7 @@ export function clearSessionDataCacheAndNotifyTabs() {
 
 export function handleSessionAuthorizationFailure() {
   clearSessionDataCacheAndNotifyTabs();
-  if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-    window.location.assign("/login");
-  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("love-senior-session-invalid"));
 }
 
 function clearOtherSessionScopes(scope: string) {
@@ -169,12 +168,20 @@ export function SessionDataCacheProvider({
   scope: string | null;
   children: ReactNode;
 }) {
+  const router = useRouter();
+
   useEffect(() => {
     if (scope) clearOtherSessionScopes(scope);
   }, [scope]);
 
   useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return;
+    const routeToLogin = () => router.push("/login");
+    window.addEventListener("love-senior-session-invalid", routeToLogin);
+
+    if (typeof BroadcastChannel === "undefined") {
+      return () => window.removeEventListener("love-senior-session-invalid", routeToLogin);
+    }
+
     const channel = new BroadcastChannel("love-senior-session-events");
     channel.onmessage = (event: MessageEvent<unknown>) => {
       if (
@@ -184,11 +191,14 @@ export function SessionDataCacheProvider({
         && event.data.type === "logout"
       ) {
         clearSessionDataCache();
-        window.location.assign("/login");
+        routeToLogin();
       }
     };
-    return () => channel.close();
-  }, []);
+    return () => {
+      window.removeEventListener("love-senior-session-invalid", routeToLogin);
+      channel.close();
+    };
+  }, [router]);
 
   return (
     <SessionDataCacheContext.Provider value={scope}>
