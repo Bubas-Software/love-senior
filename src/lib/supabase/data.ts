@@ -64,6 +64,7 @@ import { ScheduleHistoryConflictError } from "../schedule-errors";
 import { FinanceConflictError, FinanceNotFoundError } from "../finance-errors";
 import { CoordinatorAccessConflictError } from "../coordinator-access-errors";
 import { buildFinanceCashFlow, financeChartRange, shiftFinanceMonth } from "../finance-utils";
+import { shiftScheduleDate } from "../schedule-validation";
 
 export type DataProvider = "legacy" | "supabase";
 
@@ -1606,13 +1607,35 @@ export async function listPatientExpectedContractShifts(
   endDateExclusive: string,
 ): Promise<ExpectedContractShift[]> {
   const client = await requestClient();
-  const { data, error } = await client.rpc("list_patient_expected_contract_shifts", {
-    p_patient_id: assertUuid(patientId, "Paciente"),
-    p_start_date: startDate,
-    p_end_date_exclusive: endDateExclusive,
-  });
-  requireNoError("Não foi possível consultar os turnos previstos", error);
-  return ((data || []) as SupabaseRow[]).map(mapExpectedContractShift);
+  const patientUuid = assertUuid(patientId, "Paciente");
+  const ranges: { startDate: string; endDateExclusive: string }[] = [];
+  let rangeStart = startDate;
+
+  // The database RPC caps each call at 62 calendar days. Recurrence previews
+  // can span a full year, so split the read while preserving exclusive bounds.
+  while (rangeStart < endDateExclusive) {
+    const candidateEnd = shiftScheduleDate(rangeStart, 62);
+    if (!candidateEnd || candidateEnd <= rangeStart) {
+      throw new SupabaseDataError("Não foi possível validar o período dos turnos previstos.");
+    }
+    const rangeEnd = candidateEnd < endDateExclusive ? candidateEnd : endDateExclusive;
+    ranges.push({ startDate: rangeStart, endDateExclusive: rangeEnd });
+    rangeStart = rangeEnd;
+  }
+
+  const rowsByRange = await Promise.all(ranges.map(async ({ startDate: rangeStartDate, endDateExclusive: rangeEndDateExclusive }) => {
+    const { data, error } = await client.rpc("list_patient_expected_contract_shifts", {
+      p_patient_id: patientUuid,
+      p_start_date: rangeStartDate,
+      p_end_date_exclusive: rangeEndDateExclusive,
+    });
+    requireNoError("Não foi possível consultar os turnos previstos", error);
+    return ((data || []) as SupabaseRow[]).map(mapExpectedContractShift);
+  }));
+
+  return rowsByRange.flat().sort((a, b) =>
+    a.scheduled_date.localeCompare(b.scheduled_date) || a.start_time.localeCompare(b.start_time),
+  );
 }
 
 export async function getScheduleContractOverview(
