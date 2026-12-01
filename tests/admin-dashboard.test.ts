@@ -109,13 +109,13 @@ describe("agregações do dashboard administrativo", () => {
       leads: [lead("novo", "2026-09-09T10:00:00.000Z", "novo"), lead("convertido", "2026-09-08T10:00:00.000Z", "convertido")],
       professionalApplications: [application("analise", "2026-09-09T10:00:00.000Z", "em_analise"), application("aprovada", "2026-09-08T10:00:00.000Z", "aprovado")],
       patients: [
-        { id: "active", name: "Ativo", birth_date: null, address: null, care_level: null, condition_summary: null, family_user_id: "family", status: "ativo", notes: null, created_at: "2026-09-01T10:00:00.000Z" },
-        { id: "pending", name: "Pendente", birth_date: null, address: null, care_level: null, condition_summary: null, family_user_id: null, status: "pendente", notes: null, created_at: "2026-09-01T10:00:00.000Z" },
+        { id: "active", name: "Ativo", care_level: null, family_user_id: "family", status: "ativo", created_at: "2026-09-01T10:00:00.000Z" },
+        { id: "pending", name: "Pendente", care_level: null, family_user_id: null, status: "pendente", created_at: "2026-09-01T10:00:00.000Z" },
       ],
       caregiverUsers: [],
       caregivers: [
-        { id: "active", application_id: null, user_id: "user", name: "Ativo", contact_email: "ativo@example.com", access_email: "ativo@example.com", phone: "62999999999", city: null, profession: "cuidador", coren: null, experience: null, availability_days: [], availability_shifts: [], available_from: null, notes: null, account_status: "ativo", approved_at: "2026-09-01T10:00:00.000Z", created_at: "2026-09-01T10:00:00.000Z" },
-        { id: "waiting", application_id: null, user_id: null, name: "Aguardando", contact_email: "aguardando@example.com", access_email: null, phone: "62999999999", city: null, profession: "cuidador", coren: null, experience: null, availability_days: [], availability_shifts: [], available_from: null, notes: null, account_status: "aguardando_acesso", approved_at: "2026-09-01T10:00:00.000Z", created_at: "2026-09-01T10:00:00.000Z" },
+        { id: "active", user_id: "user", account_status: "ativo", created_at: "2026-09-01T10:00:00.000Z" },
+        { id: "waiting", user_id: null, account_status: "aguardando_acesso", created_at: "2026-09-01T10:00:00.000Z" },
       ],
     };
 
@@ -168,7 +168,7 @@ describe("agregações do dashboard administrativo", () => {
     const data: DashboardData = {
       ...emptyData,
       patients: [
-        { id: "1", name: "A", birth_date: null, address: null, care_level: null, condition_summary: null, family_user_id: null, status: "pendente", notes: null, created_at: "2026-09-01T10:00:00.000Z" },
+        { id: "1", name: "A", care_level: null, family_user_id: null, status: "pendente", created_at: "2026-09-01T10:00:00.000Z" },
       ],
     };
 
