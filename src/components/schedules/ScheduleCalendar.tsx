@@ -240,12 +240,12 @@ export function ScheduleCalendar(props: CalendarProps) {
     cacheScope,
     scheduleCacheKey,
     loadSchedule,
-    { staleTimeMs: 15_000, force, shouldCache: (result) => !result.error },
+    { staleTimeMs: 60_000, force, shouldCache: (result) => !result.error },
   ), [cacheScope, loadSchedule, scheduleCacheKey]);
 
   useEffect(() => {
     let active = true;
-    const cached = readSessionDataCache<LoadedScheduleResponse>(cacheScope, scheduleCacheKey, 15_000);
+    const cached = readSessionDataCache<LoadedScheduleResponse>(cacheScope, scheduleCacheKey, 60_000);
     if (cached) {
       queueMicrotask(() => {
         if (!active) return;
