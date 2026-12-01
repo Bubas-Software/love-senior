@@ -56,6 +56,7 @@ describe("recorrência de escalas", () => {
   it("valida e expande o padrão informado em datas individuais", () => {
     expect(parseRecurringScheduleMutation(body())).toEqual({
       data: {
+        mode: "pattern",
         patient_id: patientId,
         caregiver_user_id: caregiverId,
         start_date: "2026-10-05",
