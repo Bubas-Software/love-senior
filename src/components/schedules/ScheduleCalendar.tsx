@@ -22,7 +22,8 @@ type ScheduleDraft = {
 
 type RecurrenceDraft = {
   end_date: string;
-  pattern: ScheduleRecurrencePattern;
+  pattern: ScheduleRecurrencePattern | "contract_rule";
+  contract_shift_id: string;
   interval_days: number;
   weekdays: number[];
   dates: string[];
@@ -31,7 +32,18 @@ type RecurrenceDraft = {
   skip_date: string;
 };
 
-const RECURRENCE_OPTIONS: { value: ScheduleRecurrencePattern; label: string }[] = [
+type ContractRuleOption = {
+  id: string;
+  start_time: string;
+  end_time: string;
+  ends_next_day: boolean;
+  weekdays: number[];
+  shifts: ExpectedContractShift[];
+  pending_shifts: ExpectedContractShift[];
+};
+
+const RECURRENCE_OPTIONS: { value: ScheduleRecurrencePattern | "contract_rule"; label: string }[] = [
+  { value: "contract_rule", label: "Regra do contrato" },
   { value: "daily", label: "Todos os dias" },
   { value: "alternate_days", label: "Dia sim, dia não" },
   { value: "weekdays", label: "Segunda a sexta" },
@@ -59,7 +71,8 @@ function centsToAmountInput(cents: number | null | undefined) {
 function newRecurrenceDraft(startDate: string): RecurrenceDraft {
   return {
     end_date: endDateAfterOneYear(startDate),
-    pattern: "daily",
+    pattern: "contract_rule",
+    contract_shift_id: "",
     interval_days: 2,
     weekdays: [1, 2, 3, 4, 5],
     dates: [],
@@ -89,6 +102,48 @@ function isProfessionalEligible(option: ProfessionalOption, scheduledDate: strin
   return option.start_date <= scheduledDate && (!option.end_date || option.end_date >= scheduledDate);
 }
 
+function buildContractRuleOptions(shifts: ExpectedContractShift[], pendingShifts: ExpectedContractShift[]): ContractRuleOption[] {
+  const pendingByRule = new Map<string, ExpectedContractShift[]>();
+  for (const shift of pendingShifts) {
+    const shiftsForRule = pendingByRule.get(shift.contract_shift_id) || [];
+    shiftsForRule.push(shift);
+    pendingByRule.set(shift.contract_shift_id, shiftsForRule);
+  }
+  const rules = new Map<string, {
+    id: string;
+    start_time: string;
+    end_time: string;
+    ends_next_day: boolean;
+    weekdays: Set<number>;
+    shifts: ExpectedContractShift[];
+  }>();
+  for (const shift of shifts) {
+    const existing = rules.get(shift.contract_shift_id);
+    const weekday = dateFromKey(shift.scheduled_date).getDay();
+    if (existing) {
+      existing.weekdays.add(weekday);
+      existing.shifts.push(shift);
+    } else {
+      rules.set(shift.contract_shift_id, {
+        id: shift.contract_shift_id,
+        start_time: shift.start_time,
+        end_time: shift.end_time,
+        ends_next_day: shift.ends_next_day,
+        weekdays: new Set([weekday]),
+        shifts: [shift],
+      });
+    }
+  }
+  return [...rules.values()]
+    .map((rule) => ({
+      ...rule,
+      weekdays: [...rule.weekdays].sort((a, b) => a - b),
+      pending_shifts: pendingByRule.get(rule.id) || [],
+    }))
+    .filter((rule) => rule.pending_shifts.length > 0)
+    .sort((a, b) => a.start_time.localeCompare(b.start_time) || a.end_time.localeCompare(b.end_time));
+}
+
 export function ScheduleCalendar(props: CalendarProps) {
   const mode = props.mode;
   const canManagePayroll = props.mode === "admin" && props.canManagePayroll;
@@ -115,6 +170,10 @@ export function ScheduleCalendar(props: CalendarProps) {
   const [draft, setDraft] = useState<ScheduleDraft | null>(null);
   const [recurrenceEnabled, setRecurrenceEnabled] = useState(false);
   const [recurrenceDraft, setRecurrenceDraft] = useState<RecurrenceDraft | null>(null);
+  const [contractRecurrenceShifts, setContractRecurrenceShifts] = useState<ExpectedContractShift[]>([]);
+  const [contractRecurrencePendingShifts, setContractRecurrencePendingShifts] = useState<ExpectedContractShift[]>([]);
+  const [contractRecurrenceLoading, setContractRecurrenceLoading] = useState(false);
+  const [contractRecurrenceError, setContractRecurrenceError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -231,8 +290,34 @@ export function ScheduleCalendar(props: CalendarProps) {
   const eligibleProfessionals = draft
     ? professionals.filter((professional) => isProfessionalEligible(professional, draft.scheduled_date))
     : [];
+  const contractRuleOptions = useMemo(
+    () => buildContractRuleOptions(contractRecurrenceShifts, contractRecurrencePendingShifts),
+    [contractRecurrencePendingShifts, contractRecurrenceShifts],
+  );
+  const usesContractRule = recurrenceEnabled && recurrenceDraft?.pattern === "contract_rule";
+  const matchingContractRule = draft
+    ? contractRuleOptions.find((rule) =>
+        rule.start_time === draft.start_time
+          && rule.end_time === draft.end_time
+          && rule.ends_next_day === draft.ends_next_day,
+      )
+    : null;
+  const selectedContractRule = contractRuleOptions.find((rule) => rule.id === recurrenceDraft?.contract_shift_id)
+    || matchingContractRule
+    || contractRuleOptions[0]
+    || null;
+  const contractRecurrencePreview = selectedContractRule
+    ? selectedContractRule.pending_shifts.filter((shift) => !recurrenceDraft?.skip_dates.includes(shift.scheduled_date))
+    : [];
+  const contractRecurrenceCanSubmit = Boolean(
+    usesContractRule
+      && !contractRecurrenceLoading
+      && !contractRecurrenceError
+      && selectedContractRule
+      && contractRecurrencePreview.length > 0,
+  );
   const recurrencePreview = useMemo(() => {
-    if (!recurrenceEnabled || !draft || !recurrenceDraft || editingId) return null;
+    if (!recurrenceEnabled || !draft || !recurrenceDraft || editingId || recurrenceDraft.pattern === "contract_rule") return null;
     return generateScheduleRecurrence({
       start_date: draft.scheduled_date,
       end_date: recurrenceDraft.end_date,
@@ -243,6 +328,57 @@ export function ScheduleCalendar(props: CalendarProps) {
       skip_dates: recurrenceDraft.skip_dates,
     });
   }, [draft, editingId, recurrenceDraft, recurrenceEnabled]);
+
+  const recurrenceStartDate = draft?.scheduled_date;
+  const recurrenceEndDate = recurrenceDraft?.end_date;
+
+  useEffect(() => {
+    if (
+      mode !== "admin"
+      || !patientId
+      || !recurrenceStartDate
+      || !recurrenceEndDate
+      || !recurrenceEnabled
+      || recurrenceDraft?.pattern !== "contract_rule"
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      patient_id: patientId,
+      start_date: recurrenceStartDate,
+      end_date: recurrenceEndDate,
+    });
+    void fetch(`/api/admin/schedules/contract-shifts?${params.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => null) as {
+          shifts?: ExpectedContractShift[];
+          pending_shifts?: ExpectedContractShift[];
+          error?: string;
+        } | null;
+        if (!response.ok) throw new Error(payload?.error || "Não foi possível carregar as regras do contrato.");
+        if (!payload || !Array.isArray(payload.shifts) || !Array.isArray(payload.pending_shifts)) {
+          throw new Error("A resposta das regras do contrato está incompleta.");
+        }
+        if (controller.signal.aborted) return;
+        setContractRecurrenceShifts(payload.shifts);
+        setContractRecurrencePendingShifts(payload.pending_shifts);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setContractRecurrenceShifts([]);
+        setContractRecurrencePendingShifts([]);
+        setContractRecurrenceError(getErrorMessage(error, "Não foi possível carregar as regras do contrato."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setContractRecurrenceLoading(false);
+      });
+    return () => controller.abort();
+  }, [mode, patientId, recurrenceEndDate, recurrenceDraft?.pattern, recurrenceEnabled, recurrenceStartDate]);
 
   function changeMonth(value: string) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return;
@@ -288,6 +424,10 @@ export function ScheduleCalendar(props: CalendarProps) {
     setDraft(null);
     setRecurrenceEnabled(false);
     setRecurrenceDraft(null);
+    setContractRecurrenceShifts([]);
+    setContractRecurrencePendingShifts([]);
+    setContractRecurrenceError(null);
+    setContractRecurrenceLoading(false);
     setEditingId(null);
     setDeleteTargetId(null);
     setMutationError(null);
@@ -312,6 +452,10 @@ export function ScheduleCalendar(props: CalendarProps) {
     });
     setRecurrenceEnabled(false);
     setRecurrenceDraft(newRecurrenceDraft(selectedDate));
+    setContractRecurrenceShifts([]);
+    setContractRecurrencePendingShifts([]);
+    setContractRecurrenceError(null);
+    setContractRecurrenceLoading(false);
     setEditingId(null);
     setDeleteTargetId(null);
     setMutationError(null);
@@ -329,6 +473,10 @@ export function ScheduleCalendar(props: CalendarProps) {
     });
     setRecurrenceEnabled(false);
     setRecurrenceDraft(null);
+    setContractRecurrenceShifts([]);
+    setContractRecurrencePendingShifts([]);
+    setContractRecurrenceError(null);
+    setContractRecurrenceLoading(false);
     setEditingId(entry.id);
     setDeleteTargetId(null);
     setMutationError(null);
@@ -344,6 +492,7 @@ export function ScheduleCalendar(props: CalendarProps) {
     const selectedProfessional = eligibleProfessionals.find((professional) => professional.user_id === draft.caregiver_user_id);
     const startMinutes = timeToMinutes(draft.start_time);
     const endMinutes = timeToMinutes(draft.end_time);
+    const isContractRuleRecurrence = recurrenceEnabled && !editingId && recurrenceDraft?.pattern === "contract_rule";
 
     if (!draft.scheduled_date) {
       setMutationError("Informe a data do plantão.");
@@ -353,16 +502,21 @@ export function ScheduleCalendar(props: CalendarProps) {
       setMutationError("Selecione um profissional vinculado e disponível na data escolhida.");
       return;
     }
-    if (startMinutes === null || endMinutes === null) {
-      setMutationError("Informe horários válidos entre 00:00 e 23:59.");
-      return;
-    }
-    if (draft.ends_next_day && endMinutes > startMinutes) {
-      setMutationError("Para terminar no dia seguinte, a hora final deve ser igual ou anterior à hora de início.");
-      return;
-    }
-    if (!draft.ends_next_day && endMinutes <= startMinutes) {
-      setMutationError("A hora de término precisa ser posterior à hora de início. Para terminar no dia seguinte, marque essa opção.");
+    if (!isContractRuleRecurrence) {
+      if (startMinutes === null || endMinutes === null) {
+        setMutationError("Informe horários válidos entre 00:00 e 23:59.");
+        return;
+      }
+      if (draft.ends_next_day && endMinutes > startMinutes) {
+        setMutationError("Para terminar no dia seguinte, a hora final deve ser igual ou anterior à hora de início.");
+        return;
+      }
+      if (!draft.ends_next_day && endMinutes <= startMinutes) {
+        setMutationError("A hora de término precisa ser posterior à hora de início. Para terminar no dia seguinte, marque essa opção.");
+        return;
+      }
+    } else if (!recurrenceDraft?.contract_shift_id || !contractRecurrenceCanSubmit) {
+      setMutationError(contractRecurrenceError || "Escolha uma regra com plantões pendentes para aplicar a recorrência.");
       return;
     }
     const rawAmountOverride = canManagePayroll ? draft.payroll_amount_cents_override.trim() : "";
@@ -387,17 +541,29 @@ export function ScheduleCalendar(props: CalendarProps) {
       return;
     }
 
-    const payload = {
+    const basePayload = {
       patient_id: patientId,
       caregiver_user_id: draft.caregiver_user_id,
+    };
+    const schedulePayload = {
+      ...basePayload,
       start_time: draft.start_time,
       end_time: draft.end_time,
       ends_next_day: draft.ends_next_day,
     };
     const isRecurring = recurrenceEnabled && !editingId && recurrenceDraft !== null;
-    const requestPayload = isRecurring
+    const requestPayload = isContractRuleRecurrence && recurrenceDraft
       ? {
-          ...payload,
+          ...basePayload,
+          start_date: draft.scheduled_date,
+          end_date: recurrenceDraft.end_date,
+          pattern: "contract_rule",
+          contract_shift_id: selectedContractRule?.id || recurrenceDraft.contract_shift_id,
+          skip_dates: recurrenceDraft.skip_dates,
+        }
+      : isRecurring && recurrenceDraft
+      ? {
+          ...schedulePayload,
           start_date: draft.scheduled_date,
           end_date: recurrenceDraft.end_date,
           pattern: recurrenceDraft.pattern,
@@ -407,7 +573,7 @@ export function ScheduleCalendar(props: CalendarProps) {
           skip_dates: recurrenceDraft.skip_dates,
         }
       : {
-          ...payload,
+          ...schedulePayload,
           scheduled_date: draft.scheduled_date,
           ...(canManagePayroll ? { payroll_amount_cents_override: payrollAmountCentsOverride } : {}),
         };
@@ -736,30 +902,40 @@ export function ScheduleCalendar(props: CalendarProps) {
                             setRecurrenceDraft((current) => current && current.end_date < nextStartDate
                               ? { ...current, end_date: endDateAfterOneYear(nextStartDate) }
                               : current);
+                            if (usesContractRule) {
+                              setContractRecurrenceLoading(true);
+                              setContractRecurrenceError(null);
+                              setContractRecurrenceShifts([]);
+                              setContractRecurrencePendingShifts([]);
+                            }
                           }}
                           className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-white px-3 text-sm"
                         />
                       </label>
-                      <label className="text-sm font-medium text-[var(--foreground)]">
-                        Hora de início
-                        <input
-                          type="time"
-                          required
-                          value={draft.start_time}
-                          onChange={(event) => setDraft((current) => current ? { ...current, start_time: event.target.value } : current)}
-                          className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-white px-3 text-sm"
-                        />
-                      </label>
-                      <label className="block text-sm font-medium text-[var(--foreground)] sm:col-span-2">
-                        Hora de término
-                        <input
-                          type="time"
-                          required
-                          value={draft.end_time}
-                          onChange={(event) => setDraft((current) => current ? { ...current, end_time: event.target.value } : current)}
-                          className="mt-2 block min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-white px-3 text-sm sm:max-w-xs"
-                        />
-                      </label>
+                      {!usesContractRule && (
+                        <>
+                          <label className="text-sm font-medium text-[var(--foreground)]">
+                            Hora de início
+                            <input
+                              type="time"
+                              required
+                              value={draft.start_time}
+                              onChange={(event) => setDraft((current) => current ? { ...current, start_time: event.target.value } : current)}
+                              className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-white px-3 text-sm"
+                            />
+                          </label>
+                          <label className="block text-sm font-medium text-[var(--foreground)] sm:col-span-2">
+                            Hora de término
+                            <input
+                              type="time"
+                              required
+                              value={draft.end_time}
+                              onChange={(event) => setDraft((current) => current ? { ...current, end_time: event.target.value } : current)}
+                              className="mt-2 block min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-white px-3 text-sm sm:max-w-xs"
+                            />
+                          </label>
+                        </>
+                      )}
                     </div>
                     {!recurrenceEnabled && canManagePayroll && (
                       <label className="block text-sm font-medium text-[var(--foreground)]">
@@ -780,15 +956,17 @@ export function ScheduleCalendar(props: CalendarProps) {
                         </span>
                       </label>
                     )}
-                    <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--foreground)]">
-                      <input
-                        type="checkbox"
-                        checked={draft.ends_next_day}
-                        onChange={(event) => setDraft((current) => current ? { ...current, ends_next_day: event.target.checked } : current)}
-                        className="h-4 w-4 accent-[var(--brand)]"
-                      />
-                      O horário termina no dia seguinte
-                    </label>
+                    {!usesContractRule && (
+                      <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--foreground)]">
+                        <input
+                          type="checkbox"
+                          checked={draft.ends_next_day}
+                          onChange={(event) => setDraft((current) => current ? { ...current, ends_next_day: event.target.checked } : current)}
+                          className="h-4 w-4 accent-[var(--brand)]"
+                        />
+                        O horário termina no dia seguinte
+                      </label>
+                    )}
                     {!editingId && (
                       <section className="space-y-3 rounded-xl border border-[var(--border)] bg-white p-3 sm:p-4" aria-label="Recorrência do plantão">
                         <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-[var(--foreground)]">
@@ -798,7 +976,18 @@ export function ScheduleCalendar(props: CalendarProps) {
                             onChange={(event) => {
                               const enabled = event.target.checked;
                               setRecurrenceEnabled(enabled);
-                              if (enabled) setDraft((current) => current ? { ...current, payroll_amount_cents_override: "" } : current);
+                              if (enabled) {
+                                setDraft((current) => current ? { ...current, payroll_amount_cents_override: "" } : current);
+                                if (recurrenceDraft?.pattern === "contract_rule") {
+                                  setContractRecurrenceLoading(true);
+                                  setContractRecurrenceError(null);
+                                }
+                              } else {
+                                setContractRecurrenceShifts([]);
+                                setContractRecurrencePendingShifts([]);
+                                setContractRecurrenceError(null);
+                                setContractRecurrenceLoading(false);
+                              }
                             }}
                             className="h-4 w-4 accent-[var(--brand)]"
                           />
@@ -807,7 +996,7 @@ export function ScheduleCalendar(props: CalendarProps) {
                         {recurrenceEnabled && recurrenceDraft && (
                           <div className="space-y-4 border-t border-[var(--border)] pt-4">
                             <p className="text-sm text-[var(--muted)]">
-                              Escolha o padrão e confira as datas antes de aplicar. Cada ocorrência será criada como um plantão separado.
+                              Escolha uma regra do contrato para usar os dias e horários configurados, ou selecione outro padrão. Cada ocorrência será criada como um plantão separado.
                             </p>
                             <label className="block text-sm font-medium text-[var(--foreground)]">
                               Data final
@@ -816,7 +1005,15 @@ export function ScheduleCalendar(props: CalendarProps) {
                                 required
                                 min={draft.scheduled_date}
                                 value={recurrenceDraft.end_date}
-                                onChange={(event) => setRecurrenceDraft((current) => current ? { ...current, end_date: event.target.value } : current)}
+                                onChange={(event) => {
+                                  setRecurrenceDraft((current) => current ? { ...current, end_date: event.target.value } : current);
+                                  if (usesContractRule) {
+                                    setContractRecurrenceLoading(true);
+                                    setContractRecurrenceError(null);
+                                    setContractRecurrenceShifts([]);
+                                    setContractRecurrencePendingShifts([]);
+                                  }
+                                }}
                                 className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-white px-3 text-base sm:max-w-xs sm:text-sm"
                               />
                             </label>
@@ -834,7 +1031,24 @@ export function ScheduleCalendar(props: CalendarProps) {
                                       name={`schedule-pattern-${recurrenceGroupId}`}
                                       value={option.value}
                                       checked={recurrenceDraft.pattern === option.value}
-                                      onChange={() => setRecurrenceDraft((current) => current ? { ...current, pattern: option.value } : current)}
+                                      onChange={() => {
+                                        setRecurrenceDraft((current) => current ? {
+                                          ...current,
+                                          pattern: option.value,
+                                          contract_shift_id: option.value === "contract_rule" ? current.contract_shift_id : "",
+                                        } : current);
+                                        if (option.value === "contract_rule") {
+                                          setContractRecurrenceLoading(true);
+                                          setContractRecurrenceError(null);
+                                          setContractRecurrenceShifts([]);
+                                          setContractRecurrencePendingShifts([]);
+                                        } else {
+                                          setContractRecurrenceShifts([]);
+                                          setContractRecurrencePendingShifts([]);
+                                          setContractRecurrenceError(null);
+                                          setContractRecurrenceLoading(false);
+                                        }
+                                      }}
                                       className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand)]"
                                     />
                                     <span>{option.label}</span>
@@ -842,6 +1056,42 @@ export function ScheduleCalendar(props: CalendarProps) {
                                 ))}
                               </div>
                             </fieldset>
+
+                            {recurrenceDraft.pattern === "contract_rule" && (
+                              <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+                                <p className="text-sm text-[var(--muted)]">
+                                  A regra define os dias, horários e virada de dia. O Financeiro usa automaticamente o valor configurado nela. Turnos que já têm profissional são ignorados.
+                                </p>
+                                {contractRecurrenceLoading && (
+                                  <p className="text-sm text-[var(--muted)]" role="status">Carregando regras e turnos pendentes…</p>
+                                )}
+                                {contractRecurrenceError && (
+                                  <p className="text-sm text-[var(--status-critical)]" role="alert">{contractRecurrenceError}</p>
+                                )}
+                                {!contractRecurrenceLoading && !contractRecurrenceError && contractRuleOptions.length === 0 && (
+                                  <p className="text-sm text-[var(--muted)]">
+                                    Não há turnos contratados pendentes neste período. Confira as regras da família ou escolha outro padrão.
+                                  </p>
+                                )}
+                                {!contractRecurrenceLoading && !contractRecurrenceError && contractRuleOptions.length > 0 && (
+                                  <label className="block text-sm font-medium text-[var(--foreground)]">
+                                    Regra de plantão
+                                    <select
+                                      required
+                                      value={selectedContractRule?.id || ""}
+                                      onChange={(event) => setRecurrenceDraft((current) => current ? { ...current, contract_shift_id: event.target.value } : current)}
+                                      className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--border-strong)] bg-white px-3 text-sm"
+                                    >
+                                      {contractRuleOptions.map((rule) => (
+                                        <option key={rule.id} value={rule.id}>
+                                          {rule.weekdays.map((weekday) => WEEKDAYS[weekday]).join(", ")} · {formatTime(rule.start_time)}–{formatTime(rule.end_time)}{rule.ends_next_day ? " (+1 dia)" : ""}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                )}
+                              </div>
+                            )}
 
                             {recurrenceDraft.pattern === "selected_weekdays" && (
                               <fieldset className="space-y-2">
@@ -970,7 +1220,33 @@ export function ScheduleCalendar(props: CalendarProps) {
 
                             <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] p-3 text-sm" role="status" aria-live="polite">
                               <h6 className="font-semibold text-[var(--foreground)]">Prévia da recorrência</h6>
-                              {recurrencePreview && "error" in recurrencePreview ? (
+                              {recurrenceDraft.pattern === "contract_rule" ? (
+                                contractRecurrenceLoading ? (
+                                  <p className="mt-1 text-[var(--muted)]">Calculando turnos pendentes…</p>
+                                ) : contractRecurrenceError ? (
+                                  <p className="mt-1 text-[var(--status-critical)]">{contractRecurrenceError}</p>
+                                ) : selectedContractRule ? (
+                                  contractRecurrencePreview.length > 0 ? (
+                                    <>
+                                      <p className="mt-1 font-medium text-[var(--foreground)]">
+                                        {contractRecurrencePreview.length} {contractRecurrencePreview.length === 1 ? "plantão pendente será criado" : "plantões pendentes serão criados"} conforme esta regra.
+                                      </p>
+                                      <p className="mt-1 text-[var(--muted)]">
+                                        Próximos: {contractRecurrencePreview.slice(0, 5).map((shift) =>
+                                          `${formatLongDate(shift.scheduled_date)} · ${formatTime(shift.start_time)}–${formatTime(shift.end_time)}${shift.ends_next_day ? " (+1 dia)" : ""}`,
+                                        ).join(" · ")}
+                                        {contractRecurrencePreview.length > 5 ? " · …" : ""}
+                                      </p>
+                                    </>
+                                  ) : (
+                                    <p className="mt-1 text-[var(--muted)]">Nenhum turno pendente desta regra restou após aplicar as datas para pular.</p>
+                                  )
+                                ) : !contractRuleOptions.length ? (
+                                  <p className="mt-1 text-[var(--muted)]">Cadastre regras de plantão ou escolha outro padrão para continuar.</p>
+                                ) : (
+                                  <p className="mt-1 text-[var(--muted)]">Selecione a regra que será seguida.</p>
+                                )
+                              ) : recurrencePreview && "error" in recurrencePreview ? (
                                 <p className="mt-1 text-[var(--status-critical)]">{recurrencePreview.error}</p>
                               ) : recurrencePreview && "dates" in recurrencePreview ? (
                                 <>
@@ -990,8 +1266,8 @@ export function ScheduleCalendar(props: CalendarProps) {
                     )}
                     {mutationError && <p role="alert" className="rounded-lg bg-[var(--status-critical-bg)] p-3 text-sm text-[var(--status-critical)]">{mutationError}</p>}
                     <div className="flex flex-wrap gap-2">
-                      <button type="submit" disabled={saving} className="min-h-11 rounded-xl bg-[var(--brand)] px-4 text-sm font-semibold text-white hover:bg-[var(--brand-dark)] disabled:cursor-wait disabled:opacity-60">
-                        {saving ? "Salvando…" : editingId ? "Salvar alterações" : recurrenceEnabled ? "Aplicar recorrência" : "Adicionar à escala"}
+                      <button type="submit" disabled={saving || (usesContractRule && !contractRecurrenceCanSubmit)} className="min-h-11 rounded-xl bg-[var(--brand)] px-4 text-sm font-semibold text-white hover:bg-[var(--brand-dark)] disabled:cursor-wait disabled:opacity-60">
+                        {saving ? "Salvando…" : editingId ? "Salvar alterações" : usesContractRule ? "Aplicar regra contratual" : recurrenceEnabled ? "Aplicar recorrência" : "Adicionar à escala"}
                       </button>
                       <button type="button" disabled={saving} onClick={() => { setDraft(null); setEditingId(null); setMutationError(null); }} className="min-h-11 rounded-xl border border-[var(--border-strong)] bg-white px-4 text-sm font-medium text-[var(--foreground)] disabled:opacity-60">
                         Cancelar

@@ -117,6 +117,11 @@ export type ExpectedContractShift = {
   ends_next_day: boolean;
 };
 
+export type PatientContractShiftRecurrence = {
+  shifts: ExpectedContractShift[];
+  pending_shifts: ExpectedContractShift[];
+};
+
 export type ScheduleContractOverview = {
   expected_count: number;
   pending_count: number;
@@ -908,6 +913,32 @@ export async function listPatientExpectedContractShifts(
     }
   }
   return expected.sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date) || a.start_time.localeCompare(b.start_time));
+}
+
+export async function getPatientContractShiftRecurrence(
+  patientId: string,
+  startDate: string,
+  endDateExclusive: string,
+): Promise<PatientContractShiftRecurrence> {
+  const [expected, scheduled] = await Promise.all([
+    listPatientExpectedContractShifts(patientId, startDate, endDateExclusive),
+    listCaregiverScheduleEntriesForPatient(patientId, startDate, endDateExclusive),
+  ]);
+  const filledSlots = new Set(scheduled.map((entry) =>
+    `${entry.scheduled_date}|${entry.start_time.slice(0, 5)}|${entry.end_time.slice(0, 5)}|${entry.ends_next_day}`,
+  ));
+  const pendingShifts = expected.filter((shift) => !filledSlots.has(
+    `${shift.scheduled_date}|${shift.start_time}|${shift.end_time}|${shift.ends_next_day}`,
+  ));
+  return { shifts: expected, pending_shifts: pendingShifts };
+}
+
+export async function listPendingPatientExpectedContractShifts(
+  patientId: string,
+  startDate: string,
+  endDateExclusive: string,
+): Promise<ExpectedContractShift[]> {
+  return (await getPatientContractShiftRecurrence(patientId, startDate, endDateExclusive)).pending_shifts;
 }
 
 export async function getScheduleContractOverview(startDate: string, endDateExclusive: string): Promise<ScheduleContractOverview> {

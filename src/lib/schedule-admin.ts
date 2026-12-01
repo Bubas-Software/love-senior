@@ -2,6 +2,7 @@ import type { CaregiverScheduleEntry, CaregiverScheduleEntryInput } from "./data
 import {
   getPatient,
   getCaregiverProfileByUserId,
+  listPendingPatientExpectedContractShifts,
   listAssignmentsForPatient,
   type Assignment,
 } from "./data";
@@ -40,6 +41,7 @@ export type ScheduleMutation = {
 };
 
 export type RecurringScheduleMutation = {
+  mode: "pattern";
   patient_id: string;
   caregiver_user_id: string;
   start_date: string;
@@ -48,6 +50,14 @@ export type RecurringScheduleMutation = {
   end_time: string;
   ends_next_day: boolean;
   dates: string[];
+} | {
+  mode: "contract_rule";
+  patient_id: string;
+  caregiver_user_id: string;
+  start_date: string;
+  end_date: string;
+  contract_shift_id: string;
+  skip_dates: string[];
 };
 
 export function parseScheduleMutation(
@@ -123,9 +133,6 @@ export function parseRecurringScheduleMutation(value: unknown): { data?: Recurri
   const caregiverUserId = typeof body.caregiver_user_id === "string" ? body.caregiver_user_id : "";
   const startDate = body.start_date;
   const endDate = body.end_date;
-  const startTime = body.start_time;
-  const endTime = body.end_time;
-  const endsNextDay = body.ends_next_day;
 
   if (!UUID_PATTERN.test(patientId) || !UUID_PATTERN.test(caregiverUserId)) {
     return { error: "Selecione um paciente e um profissional válidos." };
@@ -133,6 +140,36 @@ export function parseRecurringScheduleMutation(value: unknown): { data?: Recurri
   if (!isScheduleDate(startDate) || !isScheduleDate(endDate)) {
     return { error: "Informe datas válidas para a recorrência." };
   }
+
+  if (body.pattern === "contract_rule") {
+    const contractShiftId = typeof body.contract_shift_id === "string" ? body.contract_shift_id : "";
+    if (!UUID_PATTERN.test(contractShiftId)) {
+      return { error: "Selecione uma regra de plantão contratada válida." };
+    }
+    const recurrence = generateScheduleRecurrence({
+      start_date: startDate,
+      end_date: endDate,
+      pattern: "daily",
+      skip_dates: body.skip_dates,
+    });
+    if ("error" in recurrence) return { error: recurrence.error };
+    return {
+      data: {
+        mode: "contract_rule",
+        patient_id: patientId,
+        caregiver_user_id: caregiverUserId,
+        start_date: startDate,
+        end_date: endDate,
+        contract_shift_id: contractShiftId,
+        skip_dates: (body.skip_dates || []) as string[],
+      },
+    };
+  }
+
+  const startTime = body.start_time;
+  const endTime = body.end_time;
+  const endsNextDay = body.ends_next_day;
+
   if (!isScheduleTime(startTime) || !isScheduleTime(endTime)) {
     return { error: "Informe horários válidos para o início e o fim do plantão." };
   }
@@ -159,6 +196,7 @@ export function parseRecurringScheduleMutation(value: unknown): { data?: Recurri
   if ("error" in recurrence) return { error: recurrence.error };
   return {
     data: {
+      mode: "pattern",
       patient_id: patientId,
       caregiver_user_id: caregiverUserId,
       start_date: startDate,
@@ -257,8 +295,43 @@ export async function resolveRecurringScheduleMutation(
     return { error: "Selecione um profissional com cadastro ativo e vínculo válido com o paciente." };
   }
 
+  let occurrences: Array<{
+    scheduled_date: string;
+    start_time: string;
+    end_time: string;
+    ends_next_day: boolean;
+  }>;
+  if (mutation.mode === "contract_rule") {
+    const endExclusive = shiftScheduleDate(mutation.end_date, 1);
+    if (!endExclusive) return { error: "Informe datas válidas para a recorrência." };
+    const skipDates = new Set(mutation.skip_dates);
+    occurrences = (await listPendingPatientExpectedContractShifts(
+      mutation.patient_id,
+      mutation.start_date,
+      endExclusive,
+    ))
+      .filter((shift) => shift.contract_shift_id === mutation.contract_shift_id && !skipDates.has(shift.scheduled_date))
+      .map((shift) => ({
+        scheduled_date: shift.scheduled_date,
+        start_time: shift.start_time,
+        end_time: shift.end_time,
+        ends_next_day: shift.ends_next_day,
+      }));
+    if (occurrences.length === 0) {
+      return { error: "Não há plantões pendentes dessa regra no período selecionado." };
+    }
+  } else {
+    occurrences = mutation.dates.map((scheduledDate) => ({
+      scheduled_date: scheduledDate,
+      start_time: mutation.start_time,
+      end_time: mutation.end_time,
+      ends_next_day: mutation.ends_next_day,
+    }));
+  }
+
   const assignmentByDate = new Map<string, Assignment>();
-  for (const scheduledDate of mutation.dates) {
+  for (const occurrence of occurrences) {
+    const scheduledDate = occurrence.scheduled_date;
     const assignment = professionalAssignments.find((candidate) => assignmentCoversDate(candidate, scheduledDate));
     if (!assignment) {
       const formattedDate = scheduledDate.split("-").reverse().join("/");
@@ -267,8 +340,9 @@ export async function resolveRecurringScheduleMutation(
     assignmentByDate.set(scheduledDate, assignment);
   }
 
-  const firstConflictDate = shiftScheduleDate(mutation.dates[0], -1);
-  const lastConflictDate = shiftScheduleDate(mutation.dates[mutation.dates.length - 1], 2);
+  const scheduledDates = occurrences.map((occurrence) => occurrence.scheduled_date).sort();
+  const firstConflictDate = shiftScheduleDate(scheduledDates[0], -1);
+  const lastConflictDate = shiftScheduleDate(scheduledDates[scheduledDates.length - 1], 2);
   if (!firstConflictDate || !lastConflictDate) return { error: "Informe datas válidas para a recorrência." };
   const existingSchedules = await listCaregiverScheduleEntriesForProfessional(
     mutation.caregiver_user_id,
@@ -276,13 +350,9 @@ export async function resolveRecurringScheduleMutation(
     lastConflictDate,
   );
   const planned: CaregiverScheduleEntryInput[] = [];
-  for (const scheduledDate of mutation.dates) {
-    const interval = {
-      scheduled_date: scheduledDate,
-      start_time: mutation.start_time,
-      end_time: mutation.end_time,
-      ends_next_day: mutation.ends_next_day,
-    };
+  for (const occurrence of occurrences) {
+    const scheduledDate = occurrence.scheduled_date;
+    const interval = occurrence;
     if (
       existingSchedules.some((schedule) => scheduleIntervalsOverlap(interval, schedule))
       || planned.some((schedule) => scheduleIntervalsOverlap(interval, schedule))
@@ -292,9 +362,9 @@ export async function resolveRecurringScheduleMutation(
     planned.push({
       caregiver_assignment_id: assignmentByDate.get(scheduledDate)!.id,
       scheduled_date: scheduledDate,
-      start_time: mutation.start_time,
-      end_time: mutation.end_time,
-      ends_next_day: mutation.ends_next_day,
+      start_time: occurrence.start_time,
+      end_time: occurrence.end_time,
+      ends_next_day: occurrence.ends_next_day,
       profession: caregiverProfile.profession,
     });
   }
