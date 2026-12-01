@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { clearSessionDataCacheAndNotifyTabs } from "@/components/SessionDataCacheProvider";
 
 export function LogoutButton() {
   const router = useRouter();
@@ -9,6 +10,7 @@ export function LogoutButton() {
 
   async function handleLogout() {
     setLoading(true);
+    clearSessionDataCacheAndNotifyTabs();
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {

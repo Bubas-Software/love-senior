@@ -8,6 +8,7 @@ import type {
   Patient,
 } from "@/lib/data";
 import { PROFESSION_LABELS, WEEKDAYS } from "@/components/schedules/date-utils";
+import { invalidateSessionDataCache, useSessionDataCacheScope } from "@/components/SessionDataCacheProvider";
 
 type PatientOption = Pick<Patient, "id" | "name">;
 type ShiftDraft = {
@@ -131,6 +132,7 @@ export function FamilyPatientContractShiftsManager({
   today: string;
   available: boolean;
 }) {
+  const cacheScope = useSessionDataCacheScope();
   const router = useRouter();
   const currentMonth = today.slice(0, 7);
   const [competenceMonth, setCompetenceMonth] = useState(currentMonth);
@@ -250,6 +252,8 @@ export function FamilyPatientContractShiftsManager({
         ...current,
         [patient.id]: "Turnos salvos. Escalas e pagamentos da competência foram atualizados.",
       }));
+      invalidateSessionDataCache(cacheScope, `schedule:admin:${patient.id}:`);
+      invalidateSessionDataCache(cacheScope, "schedule-contract-overview:");
       router.refresh();
     } catch (submissionError) {
       setErrorByPatient((current) => ({

@@ -8,6 +8,7 @@ import {
 import { validateSupabaseConfig } from "./config";
 import type {
   Assignment,
+  AdminDashboardData,
   CaregiverScheduleEntry,
   CaregiverScheduleEntryInput,
   CaregiverProfile,
@@ -820,6 +821,73 @@ export async function listUserRoles(userId: string): Promise<User["role"][]> {
   requireNoError("Não foi possível consultar os perfis vinculados à conta", error);
   return ((data || []) as SupabaseRow[])
     .map((row) => asRole(row.role));
+}
+
+export async function getAdminDashboardData(): Promise<AdminDashboardData> {
+  const client = await requestClient();
+  const service = serviceClient();
+  const [leadsResult, patientsResult, caregiversResult, applicationsResult, membershipsResult] = await Promise.all([
+    client.from("leads").select("id,name,phone,status,created_at").order("created_at", { ascending: false }),
+    client.from("patients").select("id,name,care_level,family_user_id,status,created_at").order("created_at", { ascending: false }),
+    client.from("caregiver_profiles").select("id,user_id,account_status,created_at"),
+    client.from("professional_applications").select("status,created_at"),
+    service.from("profile_access_roles")
+      .select("profile_id,role,profile:profiles!profile_access_roles_profile_id_fkey(active)")
+      .eq("role", "cuidador")
+      .eq("active", true),
+  ]);
+
+  requireNoError("Não foi possível carregar contatos do painel", leadsResult.error);
+  requireNoError("Não foi possível carregar pacientes do painel", patientsResult.error);
+  requireNoError("Não foi possível carregar cuidadores do painel", caregiversResult.error);
+  requireNoError("Não foi possível carregar candidaturas do painel", applicationsResult.error);
+  requireNoError("Não foi possível carregar vínculos de acesso do painel", membershipsResult.error);
+
+  const caregiverUsers = ((membershipsResult.data || []) as SupabaseRow[]).flatMap((row) => {
+    const relation = row.profile as SupabaseRow | SupabaseRow[] | null;
+    const profile = Array.isArray(relation) ? relation[0] : relation;
+    if (!profile || !asBoolean(profile.active)) return [];
+    return [{
+      id: assertUuid(asString(row.profile_id), "Perfil"),
+      role: asRole(row.role),
+      deleted_at: null,
+    }];
+  });
+
+  return {
+    leads: ((leadsResult.data || []) as SupabaseRow[]).map((row) => ({
+      id: assertUuid(asString(row.id), "Lead"),
+      name: asString(row.name),
+      phone: asString(row.phone),
+      status: asLeadStatus(row.status),
+      created_at: asString(row.created_at),
+    })),
+    patients: ((patientsResult.data || []) as SupabaseRow[]).map((row) => {
+      const status = asString(row.status);
+      if (status !== "pendente" && status !== "ativo" && status !== "inativo") {
+        throw new SupabaseDataError("Paciente Supabase contém um status inválido.");
+      }
+      return {
+        id: assertUuid(asString(row.id), "Paciente"),
+        name: asString(row.name),
+        care_level: asNullableString(row.care_level),
+        family_user_id: asNullableString(row.family_user_id),
+        status,
+        created_at: asString(row.created_at),
+      };
+    }),
+    caregivers: ((caregiversResult.data || []) as SupabaseRow[]).map((row) => ({
+      id: assertUuid(asString(row.id), "Perfil de cuidador"),
+      user_id: asNullableString(row.user_id),
+      account_status: asCaregiverStatus(row.account_status),
+      created_at: asString(row.created_at),
+    })),
+    professionalApplications: ((applicationsResult.data || []) as SupabaseRow[]).map((row) => ({
+      status: asProfessionalStatus(row.status),
+      created_at: asString(row.created_at),
+    })),
+    caregiverUsers,
+  };
 }
 
 export async function grantCoordinatorRole(id: string, grantedBy: string): Promise<void> {

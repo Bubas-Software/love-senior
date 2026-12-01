@@ -1,9 +1,7 @@
 import type {
-  CaregiverProfile,
+  AdminDashboardData,
   Lead,
   Patient,
-  ProfessionalApplication,
-  User,
 } from "@/lib/data";
 
 export const DASHBOARD_PERIODS = [
@@ -16,14 +14,14 @@ export const DASHBOARD_PERIODS = [
 
 export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number]["value"];
 
-export type CaregiverDashboardUser = Pick<User, "id" | "role" | "deleted_at">;
+export type DashboardData = AdminDashboardData;
 
-export type DashboardData = {
-  leads: Lead[];
-  patients: Patient[];
-  caregivers: CaregiverProfile[];
-  professionalApplications: ProfessionalApplication[];
-  caregiverUsers: CaregiverDashboardUser[];
+export type DashboardSnapshot = {
+  metrics: Record<DashboardPeriod, DashboardMetrics>;
+  entries: Record<DashboardPeriod, EntryPoint[]>;
+  operational: OperationalPoint[];
+  recentLeads: Array<Pick<Lead, "id" | "name" | "phone" | "status" | "created_at">>;
+  recentPatients: Array<Pick<Patient, "id" | "name" | "care_level" | "status" | "created_at">>;
 };
 
 export type DashboardMetrics = {
@@ -55,8 +53,8 @@ export type OperationalPoint = {
 
 type CreatedRecord = { created_at: string };
 
-const OPEN_LEAD_STATUSES: Lead["status"][] = ["novo", "em_contato"];
-const OPEN_APPLICATION_STATUSES: ProfessionalApplication["status"][] = ["novo", "em_analise"];
+const OPEN_LEAD_STATUSES: DashboardData["leads"][number]["status"][] = ["novo", "em_contato"];
+const OPEN_APPLICATION_STATUSES: DashboardData["professionalApplications"][number]["status"][] = ["novo", "em_analise"];
 
 export function parseCreatedAt(value: string): number | null {
   const timestamp = new Date(value).getTime();
@@ -111,8 +109,8 @@ export function calculateConversionRate(leads: Pick<Lead, "status">[]): number {
 }
 
 export function countActiveProfessionals(
-  caregivers: CaregiverProfile[],
-  caregiverUsers: CaregiverDashboardUser[],
+  caregivers: DashboardData["caregivers"],
+  caregiverUsers: DashboardData["caregiverUsers"],
 ): number {
   const linkedUserIds = new Set(
     caregivers
@@ -299,4 +297,35 @@ export function sortByCreatedAtDescending<T extends CreatedRecord>(items: T[]): 
     const rightTime = parseCreatedAt(right.created_at) ?? Number.NEGATIVE_INFINITY;
     return rightTime - leftTime;
   });
+}
+
+export function createDashboardSnapshot(data: DashboardData, asOf: string): DashboardSnapshot {
+  const now = new Date(asOf);
+  const metrics = {} as Record<DashboardPeriod, DashboardMetrics>;
+  const entries = {} as Record<DashboardPeriod, EntryPoint[]>;
+
+  for (const { value } of DASHBOARD_PERIODS) {
+    metrics[value] = getDashboardMetrics(data, value, now);
+    entries[value] = buildEntrySeries(data, value, now);
+  }
+
+  return {
+    metrics,
+    entries,
+    operational: buildOperationalDistribution(data),
+    recentLeads: sortByCreatedAtDescending(data.leads).slice(0, 5).map(({ id, name, phone, status, created_at }) => ({
+      id,
+      name,
+      phone,
+      status,
+      created_at,
+    })),
+    recentPatients: sortByCreatedAtDescending(data.patients).slice(0, 5).map(({ id, name, care_level, status, created_at }) => ({
+      id,
+      name,
+      care_level,
+      status,
+      created_at,
+    })),
+  };
 }

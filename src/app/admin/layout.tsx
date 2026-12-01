@@ -1,5 +1,6 @@
 import { requirePageRole } from "@/lib/page-guard";
 import { DashboardShell } from "@/components/DashboardShell";
+import { SessionDataCacheProvider } from "@/components/SessionDataCacheProvider";
 
 export const dynamic = "force-dynamic";
 
@@ -23,13 +24,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   ];
 
   return (
-    <DashboardShell
-      title="Painel administrativo"
-      userName={session?.name || ""}
-      roleLabel={isAdmin ? "Administrador" : "Coordenador operacional"}
-      navItems={navItems}
-    >
-      {children}
-    </DashboardShell>
+    <SessionDataCacheProvider scope={`${session.userId}:${session.role}`}>
+      <DashboardShell
+        title="Painel administrativo"
+        userName={session.name || ""}
+        roleLabel={isAdmin ? "Administrador" : "Coordenador operacional"}
+        navItems={navItems}
+      >
+        {children}
+      </DashboardShell>
+    </SessionDataCacheProvider>
   );
 }

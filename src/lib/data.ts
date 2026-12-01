@@ -239,6 +239,14 @@ export type CaregiverProfile = {
   created_at: string;
 };
 
+export type AdminDashboardData = {
+  leads: Array<Pick<Lead, "id" | "name" | "phone" | "status" | "created_at">>;
+  patients: Array<Pick<Patient, "id" | "name" | "care_level" | "family_user_id" | "status" | "created_at">>;
+  caregivers: Array<Pick<CaregiverProfile, "id" | "user_id" | "account_status" | "created_at">>;
+  professionalApplications: Array<Pick<ProfessionalApplication, "status" | "created_at">>;
+  caregiverUsers: Array<Pick<User, "id" | "role" | "deleted_at">>;
+};
+
 const PORTAL_PATIENT_COLUMNS =
   "id, name, birth_date, address, care_level, condition_summary, family_user_id, status, created_at";
 
@@ -508,6 +516,30 @@ export async function listUserRoles(userId: string): Promise<User["role"][]> {
     [userId],
   );
   return rows.map((row) => row.role);
+}
+
+export async function getAdminDashboardData(): Promise<AdminDashboardData> {
+  if (shouldUseSupabaseData()) return supabaseData.getAdminDashboardData();
+
+  const [leads, patients, caregivers, professionalApplications, caregiverUsers] = await Promise.all([
+    listLeads(),
+    listPatients(),
+    listCaregiverProfiles(),
+    listProfessionalApplications(),
+    listUsersByRole("cuidador"),
+  ]);
+
+  return {
+    leads: leads.map(({ id, name, phone, status, created_at }) => ({ id, name, phone, status, created_at })),
+    patients: patients.map(({ id, name, care_level, family_user_id, status, created_at }) => ({
+      id, name, care_level, family_user_id, status, created_at,
+    })),
+    caregivers: caregivers.map(({ id, user_id, account_status, created_at }) => ({
+      id, user_id, account_status, created_at,
+    })),
+    professionalApplications: professionalApplications.map(({ status, created_at }) => ({ status, created_at })),
+    caregiverUsers: caregiverUsers.map(({ id, role, deleted_at }) => ({ id, role, deleted_at })),
+  };
 }
 
 export async function grantCoordinatorRole(userId: string, grantedBy: string): Promise<void> {

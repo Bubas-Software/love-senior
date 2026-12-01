@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FamilyPatientServiceRate, Patient, ProfessionalApplication } from "@/lib/data";
 import { PROFESSION_LABELS } from "@/components/schedules/date-utils";
+import { invalidateSessionDataCache, useSessionDataCacheScope } from "@/components/SessionDataCacheProvider";
 
 type Profession = ProfessionalApplication["profession"];
 type PatientOption = Pick<Patient, "id" | "name">;
@@ -58,6 +59,7 @@ export function FamilyPatientServiceRatesManager({
   today: string;
   available: boolean;
 }) {
+  const cacheScope = useSessionDataCacheScope();
   const router = useRouter();
   const initialDrafts = useMemo(() => draftsFromRates(patients, rates), [patients, rates]);
   const [drafts, setDrafts] = useState<Drafts>(initialDrafts);
@@ -118,6 +120,8 @@ export function FamilyPatientServiceRatesManager({
       if (!response.ok) throw new Error(result?.error || "Não foi possível salvar os valores.");
 
       setMessageByPatient((current) => ({ ...current, [patient.id]: "Valores salvos. Os plantões da competência foram sincronizados." }));
+      invalidateSessionDataCache(cacheScope, `schedule:admin:${patient.id}:`);
+      invalidateSessionDataCache(cacheScope, "schedule-contract-overview:");
       router.refresh();
     } catch (submissionError) {
       setErrorByPatient((current) => ({

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Bar,
   BarChart,
@@ -15,18 +15,14 @@ import {
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Badge";
 import type {
-  DashboardData,
+  DashboardSnapshot,
   DashboardPeriod,
   EntryPoint,
   OperationalPoint,
 } from "./dashboard-utils";
 import {
-  buildEntrySeries,
-  buildOperationalDistribution,
   DASHBOARD_PERIODS,
-  getDashboardMetrics,
   getPeriodLabel,
-  sortByCreatedAtDescending,
 } from "./dashboard-utils";
 
 const numberFormatter = new Intl.NumberFormat("pt-BR");
@@ -87,8 +83,8 @@ function operationalSummary(points: OperationalPoint[]) {
   return `Distribuição atual: ${points.map((point) => `${point.label}, ${point.value}`).join("; ")}.`;
 }
 
-function RecentLeads({ leads }: { leads: DashboardData["leads"] }) {
-  const recentLeads = sortByCreatedAtDescending(leads).slice(0, 5);
+function RecentLeads({ leads }: { leads: DashboardSnapshot["recentLeads"] }) {
+  const recentLeads = leads;
 
   return (
     <Card>
@@ -127,8 +123,8 @@ function RecentLeads({ leads }: { leads: DashboardData["leads"] }) {
   );
 }
 
-function RecentPatients({ patients }: { patients: DashboardData["patients"] }) {
-  const recentPatients = sortByCreatedAtDescending(patients).slice(0, 5);
+function RecentPatients({ patients }: { patients: DashboardSnapshot["recentPatients"] }) {
+  const recentPatients = patients;
 
   return (
     <Card>
@@ -196,17 +192,14 @@ function Shortcuts() {
 }
 
 export default function AdminDashboard({
-  data,
-  asOf,
+  snapshot,
 }: {
-  data: DashboardData;
-  asOf: string;
+  snapshot: DashboardSnapshot;
 }) {
   const [period, setPeriod] = useState<DashboardPeriod>("6m");
-  const now = useMemo(() => new Date(asOf), [asOf]);
-  const metrics = useMemo(() => getDashboardMetrics(data, period, now), [data, now, period]);
-  const entries = useMemo(() => buildEntrySeries(data, period, now), [data, now, period]);
-  const operational = useMemo(() => buildOperationalDistribution(data), [data]);
+  const metrics = snapshot.metrics[period];
+  const entries = snapshot.entries[period];
+  const operational = snapshot.operational;
   const periodLabel = getPeriodLabel(period);
   const entriesText = entrySummary(entries, periodLabel);
   const operationalText = operationalSummary(operational);
@@ -383,8 +376,8 @@ export default function AdminDashboard({
 
       <section className="mt-7 grid min-w-0 gap-6 xl:grid-cols-2" aria-labelledby="dashboard-recent-title">
         <h2 id="dashboard-recent-title" className="sr-only">Atividade recente e atalhos</h2>
-        <RecentLeads leads={data.leads} />
-        <RecentPatients patients={data.patients} />
+        <RecentLeads leads={snapshot.recentLeads} />
+        <RecentPatients patients={snapshot.recentPatients} />
       </section>
 
       <section className="mt-6" aria-label="Atalhos administrativos">

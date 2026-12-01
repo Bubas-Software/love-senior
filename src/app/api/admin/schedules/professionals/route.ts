@@ -8,23 +8,24 @@ import {
 } from "@/lib/data";
 import { apiError } from "@/lib/api-error";
 import { parseScheduleMonth } from "@/lib/schedule-validation";
+import { privateNoStore } from "@/lib/private-no-store";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function GET(request: NextRequest) {
   const guard = await requireRole("admin", "coordenador_operacional");
-  if ("error" in guard) return guard.error;
+  if ("error" in guard) return privateNoStore(guard.error);
 
   const search = request.nextUrl.searchParams;
   const patientId = search.get("patient_id") || "";
   const range = parseScheduleMonth(search.get("month"));
   if (!UUID_PATTERN.test(patientId) || !range) {
-    return NextResponse.json({ error: "Selecione um paciente e um mês válidos." }, { status: 400 });
+    return privateNoStore(NextResponse.json({ error: "Selecione um paciente e um mês válidos." }, { status: 400 }));
   }
 
   try {
     if (!(await getPatient(patientId))) {
-      return NextResponse.json({ error: "Paciente não encontrado." }, { status: 404 });
+      return privateNoStore(NextResponse.json({ error: "Paciente não encontrado." }, { status: 404 }));
     }
 
     // This roster intentionally uses only existing assignments and profiles;
@@ -69,8 +70,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ professionals: [...professionals.values()] });
+    return privateNoStore(NextResponse.json({ professionals: [...professionals.values()] }));
   } catch (error) {
-    return apiError(error, "api/admin/schedules/professionals", "Não foi possível listar os profissionais vinculados ao paciente.");
+    return privateNoStore(apiError(error, "api/admin/schedules/professionals", "Não foi possível listar os profissionais vinculados ao paciente."));
   }
 }

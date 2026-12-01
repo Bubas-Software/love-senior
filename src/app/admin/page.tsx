@@ -1,31 +1,10 @@
-import {
-  listCaregiverProfiles,
-  listLeads,
-  listPatients,
-  listProfessionalApplications,
-  listUsersByRole,
-} from "@/lib/data";
+import { getAdminDashboardData } from "@/lib/data";
 import AdminDashboard from "./AdminDashboard";
+import { createDashboardSnapshot } from "./dashboard-utils";
 
 export default async function AdminHomePage() {
-  const [leads, patients, caregivers, professionalApplications, caregiverUsers] = await Promise.all([
-    listLeads(),
-    listPatients(),
-    listCaregiverProfiles(),
-    listProfessionalApplications(),
-    listUsersByRole("cuidador"),
-  ]);
+  const data = await getAdminDashboardData();
+  const snapshot = createDashboardSnapshot(data, new Date().toISOString());
 
-  return (
-    <AdminDashboard
-      data={{
-        leads,
-        patients,
-        caregivers,
-        professionalApplications,
-        caregiverUsers: caregiverUsers.map(({ id, role, deleted_at }) => ({ id, role, deleted_at })),
-      }}
-      asOf={new Date().toISOString()}
-    />
-  );
+  return <AdminDashboard snapshot={snapshot} />;
 }

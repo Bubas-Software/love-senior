@@ -3,6 +3,7 @@ import { apiError } from "@/lib/api-error";
 import { requireRole } from "@/lib/guard";
 import { getScheduleContractOverview } from "@/lib/data";
 import { parseScheduleMonth } from "@/lib/schedule-validation";
+import { privateNoStore } from "@/lib/private-no-store";
 
 function isContractShiftSchemaUnavailable(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -17,21 +18,21 @@ function isContractShiftSchemaUnavailable(error: unknown): boolean {
 
 export async function GET(request: NextRequest) {
   const guard = await requireRole("admin", "coordenador_operacional");
-  if ("error" in guard) return guard.error;
+  if ("error" in guard) return privateNoStore(guard.error);
 
   const range = parseScheduleMonth(request.nextUrl.searchParams.get("month"));
   if (!range) {
-    return NextResponse.json({ error: "Selecione uma competência válida." }, { status: 400 });
+    return privateNoStore(NextResponse.json({ error: "Selecione uma competência válida." }, { status: 400 }));
   }
 
   try {
-    return NextResponse.json(await getScheduleContractOverview(range.start, range.endExclusive));
+    return privateNoStore(NextResponse.json(await getScheduleContractOverview(range.start, range.endExclusive)));
   } catch (error) {
     if (isContractShiftSchemaUnavailable(error)) {
-      return NextResponse.json({
+      return privateNoStore(NextResponse.json({
         error: "O resumo de turnos contratados ficará disponível após aplicar a migration de tarifas por turno.",
-      }, { status: 503 });
+      }, { status: 503 }));
     }
-    return apiError(error, "api/admin/schedules/contract-overview", "Não foi possível carregar os turnos sem profissional.");
+    return privateNoStore(apiError(error, "api/admin/schedules/contract-overview", "Não foi possível carregar os turnos sem profissional."));
   }
 }

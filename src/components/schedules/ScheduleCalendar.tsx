@@ -4,12 +4,26 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import type { ExpectedContractShift, ProfessionalOption, ScheduleEntry, SchedulePatientOption } from "./types";
 import { dateFromKey, dateKey, formatLongDate, formatMonth, formatShiftTime, formatTime, monthDays, PROFESSION_LABELS, timeToMinutes, WEEKDAYS } from "./date-utils";
 import { generateScheduleRecurrence, type ScheduleRecurrencePattern } from "@/lib/schedule-recurrence";
+import {
+  handleSessionAuthorizationFailure,
+  invalidateSessionDataCache,
+  loadSessionDataCache,
+  readSessionDataCache,
+  SessionAuthorizationError,
+  useSessionDataCacheScope,
+} from "@/components/SessionDataCacheProvider";
 
 type CalendarProps =
   | { mode: "admin"; patientId: string; patientName: string; canManagePayroll: boolean }
   | { mode: "professional"; patients: SchedulePatientOption[] };
 
 type ScheduleResponse = { entries?: ScheduleEntry[]; professionals?: ProfessionalOption[]; expected_shifts?: ExpectedContractShift[]; error?: string };
+type LoadedScheduleResponse = {
+  entries: ScheduleEntry[];
+  professionals: ProfessionalOption[];
+  expected_shifts: ExpectedContractShift[];
+  error?: string;
+};
 
 type ScheduleDraft = {
   caregiver_user_id: string;
@@ -146,6 +160,7 @@ function buildContractRuleOptions(shifts: ExpectedContractShift[], pendingShifts
 
 export function ScheduleCalendar(props: CalendarProps) {
   const mode = props.mode;
+  const cacheScope = useSessionDataCacheScope();
   const canManagePayroll = props.mode === "admin" && props.canManagePayroll;
   const patientId = props.mode === "admin" ? props.patientId : undefined;
   const patientName = props.mode === "admin" ? props.patientName : undefined;
@@ -181,21 +196,23 @@ export function ScheduleCalendar(props: CalendarProps) {
   const [mutationMessage, setMutationMessage] = useState<string | null>(null);
 
   const patientNames = useMemo(() => new Map(patients.map((patient) => [patient.id, patient.name])), [patients]);
+  const scheduleCachePrefix = `schedule:${mode}:${patientId || "professional"}:`;
+  const scheduleCacheKey = `${scheduleCachePrefix}${month}`;
 
-  const fetchSchedule = useCallback(async (signal?: AbortSignal) => {
+  const loadSchedule = useCallback(async (): Promise<LoadedScheduleResponse> => {
       const params = new URLSearchParams({ month });
       if (mode === "admin" && patientId) params.set("patient_id", patientId);
       const response = await fetch(`/api/schedules?${params.toString()}`, {
         cache: "no-store",
-        signal,
       });
+      if (response.status === 401 || response.status === 403) throw new SessionAuthorizationError();
       const payload = await response.json().catch(() => null) as ScheduleResponse | null;
       if (!response.ok) {
         if (mode === "admin" && patientId) {
           const rosterResponse = await fetch(`/api/admin/schedules/professionals?${params.toString()}`, {
             cache: "no-store",
-            signal,
           });
+          if (rosterResponse.status === 401 || rosterResponse.status === 403) throw new SessionAuthorizationError();
           const roster = await rosterResponse.json().catch(() => null) as ScheduleResponse | null;
           if (rosterResponse.ok && roster && Array.isArray(roster.professionals)) {
             return {
@@ -219,10 +236,29 @@ export function ScheduleCalendar(props: CalendarProps) {
       };
   }, [mode, month, patientId]);
 
+  const fetchSchedule = useCallback((force = false) => loadSessionDataCache(
+    cacheScope,
+    scheduleCacheKey,
+    loadSchedule,
+    { staleTimeMs: 15_000, force, shouldCache: (result) => !result.error },
+  ), [cacheScope, loadSchedule, scheduleCacheKey]);
+
   useEffect(() => {
-    const controller = new AbortController();
-    void fetchSchedule(controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
+    let active = true;
+    const cached = readSessionDataCache<LoadedScheduleResponse>(cacheScope, scheduleCacheKey, 15_000);
+    if (cached) {
+      setRetrying(false);
+      setEntries(cached.value.entries);
+      setProfessionals(cached.value.professionals);
+      setExpectedShifts(cached.value.expected_shifts);
+      setLoadError(cached.value.error || null);
+      setLoadErrorMonth(cached.value.error ? month : null);
+      setLoadedMonth(month);
+    }
+    if (cached?.fresh) return () => { active = false; };
+
+    void fetchSchedule(Boolean(cached)).then((result) => {
+      if (!active) return;
       setEntries(result.entries);
       setProfessionals(result.professionals);
       setExpectedShifts(result.expected_shifts);
@@ -230,16 +266,28 @@ export function ScheduleCalendar(props: CalendarProps) {
       setLoadErrorMonth(result.error ? month : null);
       setLoadedMonth(month);
     }).catch((error: unknown) => {
-      if (controller.signal.aborted) return;
-      setEntries([]);
-      setProfessionals([]);
-      setExpectedShifts([]);
+      if (!active) return;
+      if (error instanceof SessionAuthorizationError) {
+        setEntries([]);
+        setProfessionals([]);
+        setExpectedShifts([]);
+        setLoadError(null);
+        setLoadErrorMonth(null);
+        setLoadedMonth(null);
+        handleSessionAuthorizationFailure();
+        return;
+      }
+      if (!cached) {
+        setEntries([]);
+        setProfessionals([]);
+        setExpectedShifts([]);
+      }
       setLoadError(getErrorMessage(error, "Não foi possível carregar as escalas. Verifique a conexão e tente novamente."));
-      setLoadErrorMonth(month);
+      setLoadErrorMonth(cached ? null : month);
       setLoadedMonth(month);
     });
-    return () => controller.abort();
-  }, [fetchSchedule, month]);
+    return () => { active = false; };
+  }, [cacheScope, fetchSchedule, month, scheduleCacheKey]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -397,8 +445,10 @@ export function ScheduleCalendar(props: CalendarProps) {
     setRetrying(true);
     setLoadError(null);
     setLoadErrorMonth(null);
+    invalidateSessionDataCache(cacheScope, scheduleCachePrefix);
+    if (mode === "admin") invalidateSessionDataCache(cacheScope, "schedule-contract-overview:");
     try {
-      const result = await fetchSchedule();
+      const result = await fetchSchedule(true);
       setEntries(result.entries);
       setProfessionals(result.professionals);
       setExpectedShifts(result.expected_shifts);
@@ -410,6 +460,13 @@ export function ScheduleCalendar(props: CalendarProps) {
       setEntries([]);
       setProfessionals([]);
       setExpectedShifts([]);
+      if (error instanceof SessionAuthorizationError) {
+        setLoadError(null);
+        setLoadErrorMonth(null);
+        setLoadedMonth(null);
+        handleSessionAuthorizationFailure();
+        return false;
+      }
       setLoadError(getErrorMessage(error, "Não foi possível carregar as escalas. Verifique a conexão e tente novamente."));
       setLoadErrorMonth(month);
       setLoadedMonth(month);

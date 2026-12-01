@@ -13,29 +13,32 @@ import {
 } from "@/lib/data";
 import { apiError } from "@/lib/api-error";
 import { parseScheduleMonth } from "@/lib/schedule-validation";
+import { privateNoStore } from "@/lib/private-no-store";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function GET(request: NextRequest) {
   const guard = await requireRole("admin", "coordenador_operacional", "cuidador");
-  if ("error" in guard) return guard.error;
+  if ("error" in guard) return privateNoStore(guard.error);
 
   const search = request.nextUrl.searchParams;
   const range = parseScheduleMonth(search.get("month"));
   if (!range) {
-    return NextResponse.json({ error: "Selecione um mês válido para consultar as escalas." }, { status: 400 });
+    return privateNoStore(NextResponse.json({ error: "Selecione um mês válido para consultar as escalas." }, { status: 400 }));
   }
 
   try {
     if (guard.session.role === "cuidador") {
-      const entries = await listCaregiverScheduleEntriesForCaregiver(
-        guard.session.userId,
-        range.start,
-        range.endExclusive,
-      );
-      const patients = await listPatientsByCaregiver(guard.session.userId);
+      const [entries, patients] = await Promise.all([
+        listCaregiverScheduleEntriesForCaregiver(
+          guard.session.userId,
+          range.start,
+          range.endExclusive,
+        ),
+        listPatientsByCaregiver(guard.session.userId),
+      ]);
       const patientNames = new Map(patients.map((patient) => [patient.id, patient.name]));
-      return NextResponse.json({
+      return privateNoStore(NextResponse.json({
         entries: entries
           .filter((entry) => entry.caregiver_user_id === guard.session.userId)
           .map((entry) => {
@@ -48,22 +51,22 @@ export async function GET(request: NextRequest) {
               patient_name: patientNames.get(entry.patient_id) || "Paciente",
             };
           }),
-      });
+      }));
     }
 
     const patientId = search.get("patient_id") || "";
     if (!UUID_PATTERN.test(patientId)) {
-      return NextResponse.json({ error: "Selecione um paciente válido para consultar as escalas." }, { status: 400 });
+      return privateNoStore(NextResponse.json({ error: "Selecione um paciente válido para consultar as escalas." }, { status: 400 }));
     }
     const patient = await getPatient(patientId);
-    if (!patient) return NextResponse.json({ error: "Paciente não encontrado." }, { status: 404 });
+    if (!patient) return privateNoStore(NextResponse.json({ error: "Paciente não encontrado." }, { status: 404 }));
 
-    const [entries, assignments, caregiverProfiles] = await Promise.all([
+    const [entries, assignments, caregiverProfiles, expected] = await Promise.all([
       listCaregiverScheduleEntriesForPatient(patientId, range.start, range.endExclusive),
       listAssignmentsForPatient(patientId),
       listCaregiverProfiles(),
+      listPatientExpectedContractShifts(patientId, range.start, range.endExclusive),
     ]);
-    const expected = await listPatientExpectedContractShifts(patientId, range.start, range.endExclusive);
     const filledSlots = new Set(entries.map((entry) =>
       `${entry.scheduled_date}|${entry.start_time.slice(0, 5)}|${entry.end_time.slice(0, 5)}|${entry.ends_next_day}`,
     ));
@@ -74,7 +77,12 @@ export async function GET(request: NextRequest) {
       ...entries.map((entry) => entry.caregiver_user_id),
       ...assignments.map((assignment) => assignment.caregiver_user_id),
     ])];
-    const users = await getUsersByIds(allCaregiverIds);
+    const [users, payrollInfo] = await Promise.all([
+      getUsersByIds(allCaregiverIds),
+      guard.session.role === "admin"
+        ? listAdminSchedulePayrollInfo(entries.map((entry) => entry.id))
+        : Promise.resolve([]),
+    ]);
     const userById = new Map(users.map((user) => [user.id, user]));
     const profileByUserId = new Map(
       caregiverProfiles.filter((profile) => profile.user_id).map((profile) => [profile.user_id!, profile]),
@@ -119,11 +127,9 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const payrollById = guard.session.role === "admin"
-      ? new Map((await listAdminSchedulePayrollInfo(entries.map((entry) => entry.id))).map((item) => [item.id, item]))
-      : new Map();
+    const payrollById = new Map(payrollInfo.map((item) => [item.id, item]));
 
-    return NextResponse.json({
+    return privateNoStore(NextResponse.json({
       entries: entries.map((entry) => {
         const user = userById.get(entry.caregiver_user_id);
         const payroll = payrollById.get(entry.id);
@@ -151,8 +157,8 @@ export async function GET(request: NextRequest) {
         end_date: professional.end_date,
       })),
       expected_shifts: expectedShifts,
-    });
+    }));
   } catch (error) {
-    return apiError(error, "api/schedules", "Não foi possível carregar as escalas. Confirme se a migration de escalas já foi aplicada ao banco.");
+    return privateNoStore(apiError(error, "api/schedules", "Não foi possível carregar as escalas. Confirme se a migration de escalas já foi aplicada ao banco."));
   }
 }
